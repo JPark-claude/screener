@@ -100,3 +100,18 @@ def test_scan_csv_end_to_end(tmp_path):
     main(["--csv-dir", str(tmp_path), "--out", str(tmp_path / "out"), "--lookback", "250"])
     out = pd.read_csv(next((tmp_path / "out").glob("screen_*.csv")))
     assert set(out["티커"]) == {"AAA", "BBB"}
+
+
+def test_us_listings_common_stock_only(monkeypatch):
+    import screener.scan as scan
+
+    def boom(ex):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(scan, "_fetch_exchange", boom)  # 내장 목록으로 대체되는지 확인
+    lst = scan.load_us_listings(scan.EXCHANGES)
+    assert len(lst) > 3000
+    assert not lst["Symbol"].str.contains(r"[\^/ ]").any()
+    assert not lst["Name"].str.contains("Warrant|Preferred|Notes due", case=False).any()
+    assert {"AAPL", "JPM", "COST"} <= set(lst["Symbol"])
+    assert lst.set_index("Symbol").at["COST", "Sector"] == "Consumer Staples"

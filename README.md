@@ -1,13 +1,17 @@
 # 돈의 흐름 국면 스크리너 (미국 증시)
 
 전자책 『시장이 알려주는 돈의 흐름에 올라타라』 1권·2권의 이평선 국면 규칙을
-코드로 옮긴 미국 주식 일봉 스크리너입니다.
+코드로 옮긴 미국 주식 일봉 스크리너입니다. 기본 대상은 NASDAQ·NYSE·NYSE American(AMEX)에
+상장된 **보통주 전체**(약 5,600종목, ADR 포함)입니다.
 
 ## 설치와 실행
 
 ```bash
 pip install -r requirements.txt
-python -m screener.scan                            # S&P 500 전 종목 (약 1분)
+python -m screener.scan                            # 미국 상장 보통주 전체 (약 3~4분)
+python -m screener.scan --min-price 0 --min-dollar-vol 0   # 거름 없이 정말 전부 (더 오래 걸림)
+python -m screener.scan --min-mcap 2000            # 시총 $20억 이상만
+python -m screener.scan --universe NASDAQ          # 거래소 지정 (NASDAQ / NYSE / AMEX)
 python -m screener.scan --universe SP500 NASDAQ100 # S&P 500 + 나스닥 100
 python -m screener.scan --codes AAPL NVDA TSLA      # 특정 종목만
 python -m screener.scan --only 매수2국면 갭회전      # 원하는 신호가 나온 종목만
@@ -17,8 +21,13 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 ```
 
 - 시세: Yahoo Finance(yfinance), 수정주가 기준
-- 종목 목록: S&P 500은 GitHub의 공개 목록(받지 못하면 내장 목록 `screener/data/sp500.csv`),
-  나스닥 100은 위키백과에서 받습니다.
+- 전체 종목 목록: 나스닥 스크리너의 거래소별 상장 목록(매일 갱신되는 GitHub 사본 → 나스닥 API →
+  내장 목록 `screener/data/us_listings.csv` 순서로 시도)
+- 워런트, 유닛, 권리, 우선주, 채권(Notes), 펀드·ETF는 빼고 보통주만 남깁니다.
+- 기본 거름: 주가 $5 이상, 20일 평균 거래대금 $10M 이상(약 2,800종목). 목록의 최근 가격·거래대금으로
+  먼저 거른 뒤 시세를 받으므로, 거름을 끄면(`0`) 받는 종목이 늘어 시간이 더 걸립니다.
+- 섹터: S&P 500 종목은 GICS 섹터, 나머지는 나스닥 분류를 GICS 이름에 맞춰 씁니다.
+- S&P 500 목록은 GitHub 공개 목록(내장 `screener/data/sp500.csv`), 나스닥 100은 위키백과에서 받습니다.
 - 결과는 화면에 출력되고 `results/screen_YYYYMMDD.csv`에 저장됩니다(엑셀에서 바로 열림).
 
 책의 원칙("추세는 모든 것에 우선한다", 지수 → 업종 → 종목)에 따라 다음 순서로 보여줍니다.
@@ -76,8 +85,10 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 - 책은 차트 모양을 눈으로 판단하므로, 위 숫자 기준은 그 설명을 옮긴 **근사치**입니다.
   실제 차트로 꼭 확인하세요.
 - 2권의 60분봉 기준선 매매와 1·3·5분봉 데이트레이딩은 분봉 데이터가 필요해 넣지 않았습니다.
-- 섹터 점수(동점일 때 정렬 기준)는 S&P 500의 GICS 섹터와 섹터 ETF를 짝지어 씁니다.
-  나스닥 100 종목은 위키백과 업종 분류가 달라 섹터 점수가 비어 있을 수 있습니다.
+- 섹터 점수(동점일 때 정렬 기준)는 섹터와 섹터 ETF를 짝지어 씁니다. 나스닥 분류가 '기타'인
+  종목은 섹터가 `-`로 나오고 섹터 점수가 비어 있습니다.
+- 상장 240거래일 미만 종목은 기준선(240일선)이 없어 기준선·볼린저200 신호가 나오지 않습니다
+  (60거래일 미만이면 아예 제외).
 - 쌍봉, 업황·실적(턴어라운드, 어닝서프라이즈), 업종 주도성은 판단하지 않습니다.
 - 투자 판단과 책임은 본인에게 있습니다.
 

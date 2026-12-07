@@ -1,8 +1,9 @@
 """미국 증시 스크리너 실행기.
 
 예)
-  python -m screener.scan                          # S&P 500 전 종목
-  python -m screener.scan --universe NASDAQ100
+  python -m screener.scan                          # 미국 상장 전 종목(NASDAQ·NYSE·AMEX 보통주)
+  python -m screener.scan --universe SP500         # S&P 500만
+  python -m screener.scan --universe NASDAQ NYSE   # 거래소 지정
   python -m screener.scan --codes AAPL NVDA MSFT   # 특정 종목만
   python -m screener.scan --only 매수2국면 갭회전    # 이름에 해당 문자열이 든 신호만
   python -m screener.scan --csv-dir ./data         # CSV(Date,Open,High,Low,Close,Volume)로 오프라인 실행
@@ -41,9 +42,75 @@ DATA_DIR = Path(__file__).parent / "data"
 SP500_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/main/data/constituents.csv"
 NDX_URL = "https://en.wikipedia.org/wiki/Nasdaq-100"
 UA = {"User-Agent": "Mozilla/5.0 (screener)"}
+EXCHANGES = ["NASDAQ", "NYSE", "AMEX"]
+LISTING_URL = "https://raw.githubusercontent.com/rreichel3/US-Stock-Symbols/main/{0}/{0}_full_tickers.json"
+NASDAQ_API = "https://api.nasdaq.com/api/screener/stocks?tableonly=true&download=true&exchange={0}"
+# 나스닥 분류 → GICS 섹터 이름 (섹터 ETF와 짝짓기 위해)
+SECTOR_ALIAS = {
+    "Technology": "Information Technology",
+    "Finance": "Financials",
+    "Basic Materials": "Materials",
+    "Telecommunications": "Communication Services",
+    "Miscellaneous": "-",
+    "": "-",
+}
+# 보통주가 아닌 것: 워런트·유닛·권리·우선주·채권·펀드
+NON_COMMON = (
+    r"Warrant|\bRights?\b|\bUnits?\b|Preferred|\bNotes?\b|Debenture|Subordinated"
+    r"|\bFund\b|\bFunds\b|\bETF\b|Exchange Traded|Interest in"
+)
 
 
 # ---------------------------------------------------------------- 종목 목록
+def _fetch_exchange(ex: str) -> pd.DataFrame:
+    """거래소 전체 상장 목록(나스닥 스크리너 데이터). GitHub 사본 → 나스닥 API 순으로 시도."""
+    import requests
+
+    try:
+        rows = requests.get(LISTING_URL.format(ex.lower()), headers=UA, timeout=30).json()
+        if len(rows) > 100:
+            return pd.DataFrame(rows)
+    except Exception:
+        pass
+    hdr = {**UA, "Accept": "application/json"}
+    js = requests.get(NASDAQ_API.format(ex.lower()), headers=hdr, timeout=30).json()
+    return pd.DataFrame(js["data"]["rows"])
+
+
+def load_us_listings(exchanges: list[str]) -> pd.DataFrame:
+    """미국 상장 보통주 전체. 컬럼: Symbol, Name, Sector, Exchange, Price, DollarVol($M), MarketCap($M)."""
+    frames = []
+    for ex in exchanges:
+        try:
+            d = _fetch_exchange(ex).assign(Exchange=ex)
+        except Exception as e:
+            print(f"  ({ex} 목록을 받지 못해 내장 목록을 씁니다: {e})", file=sys.stderr)
+            d = pd.read_csv(DATA_DIR / "us_listings.csv", keep_default_na=False)
+            d = d[d["exchange"] == ex].rename(columns={"exchange": "Exchange"})
+        frames.append(d)
+    d = pd.concat(frames, ignore_index=True)
+    d = d[~d["symbol"].str.contains(r"[\^/ ]", regex=True, na=True)]
+    d = d[~d["name"].str.contains(NON_COMMON, regex=True, case=False, na=False)]
+    num = lambda c: pd.to_numeric(d.get(c, pd.Series(index=d.index, dtype=str)).astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce")
+    price, vol, mcap = num("lastsale"), num("volume"), num("marketCap")
+    sector = d["sector"].fillna("").map(lambda x: SECTOR_ALIAS.get(x, x))
+    out = pd.DataFrame(
+        {
+            "Symbol": d["symbol"].str.strip(),
+            "Name": d["name"].str.replace(r"\s+(Common Stock|Common Shares|Class [A-C] (Common|Ordinary) (Stock|Shares)|Ordinary Shares).*$", "", regex=True).str.strip(),
+            "Sector": sector,
+            "Exchange": d["Exchange"],
+            "Price": price,
+            "DollarVol": price * vol / 1e6,
+            "MarketCap": mcap / 1e6,
+        }
+    ).drop_duplicates("Symbol")
+    # S&P 500 종목은 GICS 섹터로 덮어쓴다 (나스닥 분류와 다른 경우가 있음, 예: COST)
+    gics = pd.read_csv(DATA_DIR / "sp500.csv").set_index("Symbol")["Sector"]
+    out["Sector"] = out["Symbol"].map(gics).fillna(out["Sector"])
+    return out
+
+
 def load_sp500() -> pd.DataFrame:
     try:
         import requests
@@ -89,10 +156,24 @@ def universe(args) -> pd.DataFrame:
         syms = sorted(p.stem for p in Path(args.csv_dir).glob("*.csv") if p.stem not in skip)
         return pd.DataFrame({"Symbol": syms, "Name": syms, "Sector": "-"})
     frames = []
+    exs = EXCHANGES if "ALL" in args.universe else [u for u in args.universe if u in EXCHANGES]
+    if exs:
+        lst = load_us_listings(exs)
+        n0 = len(lst)
+        # 목록의 최근 가격·거래대금·시총으로 1차 거름 (시세를 받을 종목 수를 줄인다).
+        # 거래대금은 하루치라 기준의 1/3로 느슨하게 거르고, 정확한 20일 평균은 시세로 다시 거른다.
+        keep = (lst["Price"].fillna(0) >= args.min_price) & (lst["DollarVol"].fillna(0) >= args.min_dollar_vol / 3)
+        if args.min_mcap:
+            keep &= lst["MarketCap"].fillna(0) >= args.min_mcap
+        lst = lst[keep]
+        print(f"  상장 보통주 {n0:,}종목 중 가격·거래대금·시총 조건 통과 {len(lst):,}종목")
+        frames.append(lst[["Symbol", "Name", "Sector"]])
     if "SP500" in args.universe:
         frames.append(load_sp500())
     if "NASDAQ100" in args.universe:
-        frames.append(load_nasdaq100())
+        ndx = load_nasdaq100()
+        ndx["Sector"] = ndx["Sector"].map(lambda x: SECTOR_ALIAS.get(x, x))
+        frames.append(ndx)
     return pd.concat(frames).drop_duplicates("Symbol").reset_index(drop=True)
 
 
@@ -125,8 +206,11 @@ def fetch_prices(symbols: list[str], years: float, csv_dir: str | None) -> dict[
         sys.exit("yfinance 가 필요합니다: pip install -r requirements.txt")
     ymap = {yahoo_symbol(s): s for s in symbols}
     tickers = list(ymap)
-    for i in range(0, len(tickers), 100):
-        chunk = tickers[i : i + 100]
+    step = 200
+    for i in range(0, len(tickers), step):
+        chunk = tickers[i : i + step]
+        if len(tickers) > step:
+            print(f"    시세 받는 중 {i + len(chunk):,}/{len(tickers):,}", file=sys.stderr)
         raw = yf.download(
             chunk,
             period=f"{int(years * 12)}mo",
@@ -181,9 +265,12 @@ def run(args) -> pd.DataFrame:
         for score, sym, sec, r in sorted(rows, key=lambda x: -x[0]):
             print(_summary_line(f"{sym} {sec} [{score:+d}]", r))
 
+    print("\n■ 3. 종목 목록 준비")
     uni = universe(args)
-    print(f"\n■ 3. 종목 스캔: {len(uni)}종목 시세 받는 중... (최근 {cfg.lookback}거래일 신호)")
+    print(f"\n■ 3. 종목 스캔: {len(uni):,}종목 (최근 {cfg.lookback}거래일 신호)")
     prices = fetch_prices(uni["Symbol"].tolist(), args.years, args.csv_dir)
+    if len(prices) < len(uni):
+        print(f"  시세를 받은 종목 {len(prices):,} / {len(uni):,} (상장 1년 미만·거래정지 등은 빠짐)")
     meta = uni.set_index("Symbol")
 
     rows = []
@@ -197,7 +284,7 @@ def run(args) -> pd.DataFrame:
         rows.append(
             {
                 "티커": sym,
-                "종목": meta.at[sym, "Name"] if sym in meta.index else sym,
+                "종목": str(meta.at[sym, "Name"] if sym in meta.index else sym)[:32],
                 "섹터": sec,
                 "종가": round(r["close"], 2),
                 "점수": r["score"],
@@ -250,13 +337,20 @@ def run(args) -> pd.DataFrame:
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="돈의 흐름 국면 스크리너 (미국 증시)")
-    p.add_argument("--universe", nargs="+", default=["SP500"], choices=["SP500", "NASDAQ100"])
+    p.add_argument(
+        "--universe",
+        nargs="+",
+        default=["ALL"],
+        choices=["ALL", *EXCHANGES, "SP500", "NASDAQ100"],
+        help="ALL=NASDAQ·NYSE·AMEX 상장 보통주 전체(기본)",
+    )
     p.add_argument("--codes", nargs="+", help="티커 직접 지정 (예: AAPL NVDA)")
     p.add_argument("--only", nargs="+", help="신호 이름에 이 문자열이 든 종목만 (예: 매수2국면 갭회전 기준선)")
     p.add_argument("--lookback", type=int, default=3, help="최근 N거래일 신호")
     p.add_argument("--years", type=float, default=3, help="불러올 기간(년). 240·480일선 때문에 2년 이상 권장")
-    p.add_argument("--min-price", type=float, default=5.0, help="최소 주가($)")
-    p.add_argument("--min-dollar-vol", type=float, default=10.0, help="최소 20일 평균 거래대금($M)")
+    p.add_argument("--min-price", type=float, default=5.0, help="최소 주가($). 0이면 제한 없음")
+    p.add_argument("--min-dollar-vol", type=float, default=10.0, help="최소 20일 평균 거래대금($M). 0이면 제한 없음")
+    p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
     p.add_argument("--no-sectors", action="store_true", help="섹터 ETF 분석 생략")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
     p.add_argument("--show", type=int, default=30)
