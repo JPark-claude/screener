@@ -93,9 +93,10 @@ def test_analyze_output():
 def test_scan_csv_end_to_end(tmp_path):
     from screener.scan import main
 
-    for code, drift in [("000001", 0.003), ("000002", -0.003), ("KS11", 0.001), ("KQ11", 0.001)]:
-        df = make_df(wave(600, 100, drift, amp=0.03, seed=len(code)))
+    for code, drift in [("AAA", 0.003), ("BBB", -0.003), ("^GSPC", 0.001), ("XLK", 0.002)]:
+        df = make_df(wave(600, 100, drift, amp=0.03, seed=len(code)), vol=10**6)
         df.index.name = "Date"
         df.to_csv(tmp_path / f"{code}.csv")
     main(["--csv-dir", str(tmp_path), "--out", str(tmp_path / "out"), "--lookback", "250"])
-    assert list((tmp_path / "out").glob("screen_*.csv"))
+    out = pd.read_csv(next((tmp_path / "out").glob("screen_*.csv")))
+    assert set(out["티커"]) == {"AAA", "BBB"}

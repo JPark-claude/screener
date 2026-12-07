@@ -1,25 +1,31 @@
-# 돈의 흐름 국면 스크리너
+# 돈의 흐름 국면 스크리너 (미국 증시)
 
 전자책 『시장이 알려주는 돈의 흐름에 올라타라』 1권·2권의 이평선 국면 규칙을
-코드로 옮긴 코스피·코스닥 일봉 스크리너입니다.
+코드로 옮긴 미국 주식 일봉 스크리너입니다.
 
 ## 설치와 실행
 
 ```bash
 pip install -r requirements.txt
-python -m screener.scan                           # 코스피·코스닥 시총 상위 각 200종목
-python -m screener.scan --market KOSPI --top 300
-python -m screener.scan --codes 005930 000660      # 특정 종목만
-python -m screener.scan --only 매수2국면 갭회전     # 원하는 신호가 나온 종목만
-python -m screener.scan --lookback 5               # 최근 5거래일 신호
-python -m screener.scan --csv-dir ./data           # CSV(Date,Open,High,Low,Close,Volume)로 오프라인 실행
+python -m screener.scan                            # S&P 500 전 종목 (약 1분)
+python -m screener.scan --universe SP500 NASDAQ100 # S&P 500 + 나스닥 100
+python -m screener.scan --codes AAPL NVDA TSLA      # 특정 종목만
+python -m screener.scan --only 매수2국면 갭회전      # 원하는 신호가 나온 종목만
+python -m screener.scan --lookback 5                # 최근 5거래일 신호
+python -m screener.scan --min-dollar-vol 50         # 20일 평균 거래대금 $50M 이상만
+python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Close,Volume)로 오프라인 실행
 ```
 
-시세는 FinanceDataReader로 받습니다(인터넷 필요). 결과는 화면에 출력되고
-`results/screen_YYYYMMDD.csv`에 저장됩니다(엑셀에서 바로 열림).
+- 시세: Yahoo Finance(yfinance), 수정주가 기준
+- 종목 목록: S&P 500은 GitHub의 공개 목록(받지 못하면 내장 목록 `screener/data/sp500.csv`),
+  나스닥 100은 위키백과에서 받습니다.
+- 결과는 화면에 출력되고 `results/screen_YYYYMMDD.csv`에 저장됩니다(엑셀에서 바로 열림).
 
-책의 원칙("추세는 모든 것에 우선한다", 지수 → 업종 → 종목)에 따라 **지수의 위치를 먼저**
-보여주고, 그 다음 종목을 점수순으로 보여줍니다.
+책의 원칙("추세는 모든 것에 우선한다", 지수 → 업종 → 종목)에 따라 다음 순서로 보여줍니다.
+
+1. **지수**: S&P 500, 나스닥 종합, 러셀 2000의 위치와 신호
+2. **업종**: 섹터 ETF(XLK, SMH, XLF, XLV 등 12개)를 같은 규칙으로 분석해 강한 순으로
+3. **종목**: 점수순 매수 후보와 매도·회피 목록, 그리고 섹터별 신호 분포(주도 업종 찾기)
 
 ## 이평선 이름 (1권)
 
@@ -31,7 +37,7 @@ python -m screener.scan --csv-dir ./data           # CSV(Date,Open,High,Low,Clos
 | 60일 | 수급선 | 실적(분기)의 방향 |
 | 120일 | 경기선 | 업황 전환 |
 | 240일 | 기준선 | 매집 기준점, 최후 지지선, 턴어라운드 확인 |
-| 볼린저200 | 200일 ±2σ | 2권: 상·하한선만 쓰고 중심선은 240일 기준선 |
+| 볼린저200 | 200일 ±2σ | 2권: 상·하한선만 쓰고 중심선은 240일 기준선. 200일선은 미국 기관이 보는 기준선 |
 
 ## 찾아내는 신호와 코드에서의 조건
 
@@ -70,6 +76,8 @@ python -m screener.scan --csv-dir ./data           # CSV(Date,Open,High,Low,Clos
 - 책은 차트 모양을 눈으로 판단하므로, 위 숫자 기준은 그 설명을 옮긴 **근사치**입니다.
   실제 차트로 꼭 확인하세요.
 - 2권의 60분봉 기준선 매매와 1·3·5분봉 데이트레이딩은 분봉 데이터가 필요해 넣지 않았습니다.
+- 섹터 점수(동점일 때 정렬 기준)는 S&P 500의 GICS 섹터와 섹터 ETF를 짝지어 씁니다.
+  나스닥 100 종목은 위키백과 업종 분류가 달라 섹터 점수가 비어 있을 수 있습니다.
 - 쌍봉, 업황·실적(턴어라운드, 어닝서프라이즈), 업종 주도성은 판단하지 않습니다.
 - 투자 판단과 책임은 본인에게 있습니다.
 
