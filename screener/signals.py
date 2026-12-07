@@ -1,0 +1,308 @@
+"""책의 매수·매도 국면을 일봉 데이터에서 찾아내는 규칙.
+
+책은 차트 모양으로 설명하므로, 여기서는 그 설명을 숫자 조건으로 옮겼다.
+기준값(기울기 허용폭, 이격 등)은 Config 에서 조정할 수 있다.
+
+매수국면 (1권)
+  매수1  하락·횡보하는 세력선(20)을 생명선(5)이 처음 상향 돌파
+  매수2  상승하는 세력선 위에서 생명선이 데드 직전에 반등해 갭을 만들며 재상승
+         (14일 힛트선에서 지지되면 업종 내 최상위 강세로 본다)
+  매수3  상승하는 세력선을 생명선이 하향 이탈 (2회 이상 연속이면 위험)
+  매수4  악재로 세력선 급이탈·세력선 하락전환 후, 생명선이 세력선을 재돌파하는 반등
+매도국면 (2권)
+  매도1  생명선이 세력선을 하향 이탈하며 세력선 상승각이 처음 훼손
+  매도2  20-60 데드 후 하락하는 세력선으로 되돌림 반등했지만 돌파 실패
+  매도3  세력선-기준선(240) 데드, 기준선 되돌림 실패 → 중장기 하락
+  매도4  하락추세 중 단기 급등이 하락하는 수급선(60)에 닿을 때 → 매도 구간
+기타
+  2060 갭회전   세력선과 수급선이 갭을 유지하며 나란히 상승(하락)
+  속임형 하락   2060 갭회전 중 수급선 부근까지 흔든 뒤 세력선 회복 → 매수2국면 자리
+  2060데드 매수 데드 전후 3거래일, 생명선을 올라타는 첫 양봉 → 1차 목표 세력선
+  기준선        240일선 돌파(턴어라운드 확인), 기준선 상승각 탄생 / 하락각 전환
+  볼린저200     상한밴드 돌파 = 상위각추월 시작, 하한밴드 이탈 = 하위각추월 시작
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from .indicators import add_indicators, slope
+
+BUY, SELL, WARN, INFO = "매수", "매도", "주의", "참고"
+
+
+@dataclass
+class Config:
+    lookback: int = 3  # 최근 몇 봉 안에 발생한 신호를 '현재 신호'로 볼지
+    slope_n: int = 5  # 기울기 계산 봉수
+    up_tol: float = 0.3  # 세력선 상승각 판단: 5봉 변화율(%) 이 이보다 크면 상승
+    flat_tol: float = 0.3  # 이 이하면 횡보·하락
+    near_gap: float = 2.0  # 매수2: 생명선-세력선 이격(%)이 이보다 좁아졌다가 반등
+    hit_touch: float = 1.0  # 힛트선 지지: 저가가 14일선 +1% 이내
+    crash_disparity: float = -7.0  # 매수4: 종가/세력선 이격(%)이 이보다 낮으면 급락
+    gap_days: int = 20  # 2060 갭회전 판단 기간
+    gap_min: float = 1.5  # 20-60 갭 최소(%)
+    gap_max: float = 15.0  # 20-60 갭 최대(%)
+    gap_cv: float = 0.35  # 갭 변동계수 상한(나란히 움직임)
+    dead_window: int = 3  # 2060데드 전후 거래일
+    vol_mult: float = 1.5  # 거래량 증가 기준(20일 평균 대비)
+    weights: dict = field(
+        default_factory=lambda: {
+            "매수1국면": 1,
+            "매수2국면": 3,
+            "매수2국면(힛트선 지지)": 4,
+            "매수4국면 반등": 1,
+            "2060 갭회전 상승": 3,
+            "속임형 하락 후 반등": 3,
+            "2060데드 단기매수": 2,
+            "기준선 돌파": 2,
+            "기준선 상승각 탄생": 2,
+            "볼린저200 상한 돌파": 2,
+            "거래량 증가": 1,
+            "매수3국면": -1,
+            "매수3국면 연속": -3,
+            "매수4국면 급락": -2,
+            "매도1국면": -2,
+            "매도2국면": -3,
+            "매도3국면": -4,
+            "매도4국면": -3,
+            "2060 갭회전 하락": -4,
+            "2060데드 임박": -2,
+            "기준선 하락각 전환": -3,
+            "볼린저200 하한 이탈": -3,
+        }
+    )
+
+
+@dataclass
+class Signal:
+    name: str
+    kind: str
+    date: pd.Timestamp
+    note: str = ""
+
+
+def _cross_up(a: pd.Series, b: pd.Series) -> pd.Series:
+    return (a > b) & (a.shift(1) <= b.shift(1))
+
+
+def _cross_down(a: pd.Series, b: pd.Series) -> pd.Series:
+    return (a < b) & (a.shift(1) >= b.shift(1))
+
+
+def _recent(mask: pd.Series, n: int) -> pd.Timestamp | None:
+    """최근 n봉 안에서 mask 가 True 인 마지막 날짜."""
+    tail = mask.iloc[-n:].fillna(False).astype(bool)
+    if tail.any():
+        return tail[tail].index[-1]
+    return None
+
+
+def _gap_rotation(gap: pd.Series, s20: pd.Series, s60: pd.Series, cfg: Config, up: bool) -> pd.Series:
+    """2060 갭회전: gap_days 동안 20·60선이 같은 방향, 일정한 갭으로 나란히 진행."""
+    sign = 1 if up else -1
+    g = gap * sign
+    d = cfg.gap_days
+    same_dir = ((s20 * sign > 0) & (s60 * sign > 0)).rolling(d).sum() == d
+    in_band = ((g >= cfg.gap_min) & (g <= cfg.gap_max)).rolling(d).sum() == d
+    cv = g.rolling(d).std() / g.rolling(d).mean()
+    return same_dir & in_band & (cv <= cfg.gap_cv)
+
+
+def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
+    """봉마다 각 국면 이벤트 발생 여부(bool)를 계산한다."""
+    cfg = cfg or Config()
+    d = add_indicators(df) if "ma5" not in df else df.copy()
+    c, o, h, lo = d["Close"], d["Open"], d["High"], d["Low"]
+    m5, m14, m20, m60, m240 = d["ma5"], d["ma14"], d["ma20"], d["ma60"], d["ma240"]
+    s20 = slope(m20, cfg.slope_n)
+    s60 = slope(m60, cfg.slope_n)
+    s240 = slope(m240, 20)
+    gap5 = (m5 / m20 - 1) * 100
+    gap2060 = (m20 / m60 - 1) * 100
+    disp20 = (c / m20 - 1) * 100
+
+    ev = pd.DataFrame(index=d.index)
+    up5 = _cross_up(m5, m20)
+    dn5 = _cross_down(m5, m20)
+    m20_up = s20 > cfg.up_tol
+    m20_flatdown = s20 <= cfg.flat_tol
+
+    # 매수4: 급락(세력선 급이탈 + 세력선 하락전환) → 재돌파
+    crash = (disp20 < cfg.crash_disparity) & (s20.shift(10) > cfg.up_tol)
+    recent_crash = crash.rolling(30, min_periods=1).max().astype(bool)
+    ev["매수4국면 급락"] = crash & ~crash.shift(1, fill_value=False)
+    ev["매수4국면 반등"] = up5 & recent_crash
+
+    ev["매수1국면"] = up5 & m20_flatdown & ~recent_crash
+
+    # 매수2: 세력선 상승 중, 생명선이 세력선에 붙었다가(데드 없이) 다시 고개를 듦
+    no_dead = (m5 > m20).rolling(5).sum() == 5
+    turn_up = (m5 > m5.shift(1)) & (m5.shift(1) <= m5.shift(2))
+    near = gap5.shift(1) < cfg.near_gap
+    ev["매수2국면"] = m20_up & no_dead & turn_up & near
+    hit = (lo.rolling(3).min() <= m14 * (1 + cfg.hit_touch / 100)) & (c > m14) & (m14 > m20)
+    ev["매수2국면(힛트선 지지)"] = ev["매수2국면"] & hit
+
+    ev["매수3국면"] = dn5 & m20_up
+    # 매수3국면 연속: 마지막 매수2국면 이후 매수3국면 2회 이상
+    # (매수3 뒤 생명선이 세력선을 다시 넘는 것만으로는 회귀로 보지 않는다)
+    grp = (ev["매수2국면"] | ~m20_up).cumsum()
+    b3_count = ev["매수3국면"].astype(int).groupby(grp).cumsum()
+    ev["매수3국면 연속"] = ev["매수3국면"] & (b3_count >= 2)
+
+    # 매도1: 생명선 세력선 하향 이탈 + 세력선 상승각 첫 훼손
+    ev["매도1국면"] = (
+        dn5.rolling(10, min_periods=1).max().astype(bool)
+        & (s20 <= 0)
+        & (s20.shift(1) > 0)
+        & (s20.shift(15) > cfg.up_tol)
+    )
+
+    # 매도2: 20-60 데드 이후, 하락하는 세력선으로의 되돌림 반등 실패
+    dc2060 = _cross_down(m20, m60)
+    after_dead = dc2060.rolling(60, min_periods=1).max().astype(bool) & (m20 < m60)
+    touched20 = h.shift(1).rolling(5).max() >= m20.shift(1) * 0.99
+    ev["매도2국면"] = after_dead & (s20 < 0) & touched20 & (c < m20) & (c < o) & (c.shift(1) >= c)
+
+    # 매도3: 세력선-기준선 데드 상태에서 기준선 되돌림 실패
+    below240 = (m20 < m240) & (c < m240)
+    touched240 = h.shift(1).rolling(10).max() >= m240.shift(1) * 0.99
+    ev["매도3국면"] = below240 & touched240 & _cross_down(c, m240 * 0.99).rolling(3, min_periods=1).max().astype(bool) | (
+        _cross_down(m20, m240) & (c < m240)
+    )
+
+    # 매도4: 하락추세 중 단기급등이 하락하는 수급선에 닿음
+    downtrend = (s60 < 0) & (m60 < m240) & (c < m240)
+    rally = (h / lo.rolling(20).min() - 1) * 100 >= 10
+    ev["매도4국면"] = downtrend & rally & (h >= m60) & ~(h.shift(1) >= m60.shift(1))
+
+    ev["2060 갭회전 상승"] = _gap_rotation(gap2060, s20, s60, cfg, up=True)
+    ev["2060 갭회전 하락"] = _gap_rotation(gap2060, s20, s60, cfg, up=False)
+
+    # 속임형 하락: 갭회전 상승 이후 수급선 부근까지 흔든 뒤 세력선 회복
+    was_rot = ev["2060 갭회전 상승"].shift(5).rolling(40, min_periods=1).max().astype(bool)
+    shake = lo.rolling(10).min() <= m60 * 1.02
+    ev["속임형 하락 후 반등"] = was_rot & shake & (m20 > m60) & _cross_up(c, m20)
+
+    # 2060데드 단기매수: 데드 전후 3거래일, 생명선을 올라타는 첫 양봉
+    dead_near = dc2060.rolling(cfg.dead_window + 1, min_periods=1).max().astype(bool)
+    ev["2060데드 단기매수"] = dead_near & (c > o) & _cross_up(c, m5)
+
+    # 데드 임박: 20-60 갭이 좁아지며 곧 데드 → 진입 금지('데드 직전에 더 빠진다')
+    converge = (gap2060 > 0) & (gap2060 < 1.0) & (gap2060 < gap2060.shift(3)) & (s20 < 0)
+    ev["2060데드 임박"] = converge
+
+    ev["기준선 돌파"] = _cross_up(c, m240)
+    ev["기준선 상승각 탄생"] = (s240 > 0) & (s240.shift(1) <= 0)
+    ev["기준선 하락각 전환"] = (s240 < 0) & (s240.shift(1) >= 0)
+    ev["볼린저200 상한 돌파"] = _cross_up(c, d["bb_upper"])
+    ev["볼린저200 하한 이탈"] = _cross_down(c, d["bb_lower"])
+
+    any_entry = ev[["매수1국면", "매수2국면", "매수4국면 반등", "기준선 돌파", "2060데드 단기매수"]].any(axis=1)
+    ev["거래량 증가"] = any_entry & (d["Volume"] >= d["vol_ma20"].shift(1) * cfg.vol_mult)
+    return ev.fillna(False).astype(bool)
+
+
+KIND = {
+    "매수1국면": BUY,
+    "매수2국면": BUY,
+    "매수2국면(힛트선 지지)": BUY,
+    "매수4국면 반등": BUY,
+    "속임형 하락 후 반등": BUY,
+    "2060데드 단기매수": BUY,
+    "기준선 돌파": BUY,
+    "기준선 상승각 탄생": BUY,
+    "볼린저200 상한 돌파": BUY,
+    "거래량 증가": INFO,
+    "2060 갭회전 상승": INFO,
+    "매수3국면": WARN,
+    "매수3국면 연속": WARN,
+    "매수4국면 급락": WARN,
+    "2060데드 임박": WARN,
+    "매도1국면": SELL,
+    "매도2국면": SELL,
+    "매도3국면": SELL,
+    "매도4국면": SELL,
+    "2060 갭회전 하락": SELL,
+    "기준선 하락각 전환": SELL,
+    "볼린저200 하한 이탈": SELL,
+}
+
+NOTES = {
+    "매수1국면": "새 시세의 시작. 확신 전 구간이라 관망·확인 위주",
+    "매수2국면": "본격 상승각. 전고점 돌파 확률이 높은 강세 지속형",
+    "매수2국면(힛트선 지지)": "세력선보다 위 14일선에서 지지 → 업종 내 최상위 강세",
+    "매수4국면 반등": "급락 후 세력선 재돌파. 빠르지만 쌍봉·분산 위험이 큰 자리",
+    "속임형 하락 후 반등": "2060 갭회전의 마지막 흔들기 이후 세력선 회복",
+    "2060데드 단기매수": "데드 직전 급락 후 첫 생명선 돌파 양봉. 1차 목표 세력선, 생명선 게임만",
+    "기준선 돌파": "240일선 돌파 = 턴어라운드 확인, 메이저 침투 첫 신호",
+    "기준선 상승각 탄생": "기준선 하락 마감, 중기 상승 주기 시작",
+    "볼린저200 상한 돌파": "상위각추월 시작. 첫 돌파는 지지 테스트가 따른다",
+    "거래량 증가": "진입 신호와 함께 거래량 1.5배 이상",
+    "2060 갭회전 상승": "세력선·수급선이 갭을 유지하며 나란히 상승(중기 상승)",
+    "매수3국면": "메이저 첫 이익실현. 매수2국면 회귀 확인 필요",
+    "매수3국면 연속": "매수2국면 없이 매수3국면 2회 이상 → 시세 9부 능선",
+    "매수4국면 급락": "악재성 세력선 급이탈. 쌍봉으로 끝나기 쉬움",
+    "2060데드 임박": "데드 직전에 더 빠진다. 진입 금지, 데드까지 기다림",
+    "매도1국면": "세력선 상승각 첫 훼손",
+    "매도2국면": "20-60 데드 후 세력선 되돌림 실패 → 본격 하락 시작",
+    "매도3국면": "기준선 이탈·되돌림 실패 → 중장기 하락, 소외주",
+    "매도4국면": "하락추세 중 수급선 헤딩. 단기 급등은 매도 구간",
+    "2060 갭회전 하락": "세력선·수급선 나란히 하락 → 무조건 투자 철수",
+    "기준선 하락각 전환": "기준선 하락각 = 시세의 종말 신호",
+    "볼린저200 하한 이탈": "하위각추월 시작",
+}
+
+
+def trend_state(d: pd.DataFrame) -> str:
+    """현재 위치를 기준선(240)과 세력선(20) 기준으로 요약."""
+    last = d.iloc[-1]
+    if pd.isna(last.get("ma240")):
+        return "데이터 부족(240일 미만)"
+    s240 = slope(d["ma240"], 20).iloc[-1]
+    above = last["Close"] > last["ma240"]
+    if above and s240 > 0:
+        state = "강세(기준선 위·상승각)"
+    elif above:
+        state = "회복(기준선 위·기준선 횡보/하락)"
+    elif s240 > 0:
+        state = "조정(기준선 아래·기준선 상승)"
+    else:
+        state = "약세(기준선 아래·하락각)"
+    arr = "↑" if last["ma20"] > last["ma60"] else "↓"
+    return f"{state} / 20-60 {arr}"
+
+
+def analyze(df: pd.DataFrame, cfg: Config | None = None) -> dict:
+    """한 종목을 분석해 최근 신호, 점수, 상태를 돌려준다."""
+    cfg = cfg or Config()
+    d = add_indicators(df)
+    ev = compute_events(d, cfg)
+    sigs: list[Signal] = []
+    for name in ev.columns:
+        # 2060 갭회전·데드 임박은 '상태'이므로 오늘 값만 본다
+        n = 1 if name in ("2060 갭회전 상승", "2060 갭회전 하락", "2060데드 임박") else cfg.lookback
+        dt = _recent(ev[name], n)
+        if dt is not None:
+            sigs.append(Signal(name, KIND[name], dt, NOTES.get(name, "")))
+    # 힛트선 지지가 있으면 일반 매수2국면은 중복이므로 뺀다
+    names = {s.name for s in sigs}
+    if "매수2국면(힛트선 지지)" in names:
+        sigs = [s for s in sigs if s.name != "매수2국면"]
+    if "매수3국면 연속" in names:
+        sigs = [s for s in sigs if s.name != "매수3국면"]
+    score = sum(cfg.weights.get(s.name, 0) for s in sigs)
+    last = d.iloc[-1]
+    return {
+        "date": d.index[-1],
+        "close": float(last["Close"]),
+        "state": trend_state(d),
+        "signals": sigs,
+        "score": score,
+        "target_ma20": float(last["ma20"]) if not np.isnan(last["ma20"]) else None,
+        "bb_upper": float(last["bb_upper"]) if not np.isnan(last["bb_upper"]) else None,
+        "bb_lower": float(last["bb_lower"]) if not np.isnan(last["bb_lower"]) else None,
+    }
