@@ -13,9 +13,17 @@ on:
     # 장 마감 확정 종가로 한 번 더 (겨울 기준 마감 30분 뒤)
     - cron: "40 21 * * 1-5"
   workflow_dispatch:
+    inputs:
+      telegram_test:
+        description: "텔레그램 연결 확인 메시지 보내기"
+        type: boolean
+        default: false
   push:
     branches: [claude/quirky-cray-cgdtsg]
     paths: ["screener/**", ".github/workflows/pages.yml", "requirements.txt"]
+
+env:
+  SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
 
 permissions:
   contents: read
@@ -37,13 +45,28 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: 지난 알림 기록 받기 (홈페이지에 올려 둔 alerts.json)
+        run: |
+          mkdir -p results
+          curl -fsSL "$SITE_URL/alerts.json" -o results/alerts.json || echo "기록 없음 (처음 실행)"
       - name: 스캔
         run: python -m screener.scan --out results --show 5
+      - name: 텔레그램 알림
+        continue-on-error: true  # 알림이 실패해도 홈페이지는 갱신
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_MIN_SCORE: ${{ vars.ALERT_MIN_SCORE }}
+          ALERT_SIGNALS: ${{ vars.ALERT_SIGNALS }}
+        run: |
+          if [ "${{ inputs.telegram_test }}" = "true" ]; then python -m screener.notify --test; fi
+          python -m screener.notify --data results/latest.json --state results/alerts.json
       - name: 페이지 준비
         run: |
           mkdir -p site
           cp results/screen_*.html site/index.html
           cp results/screen_*.csv site/latest.csv
+          cp results/alerts.json site/alerts.json 2>/dev/null || true
           touch site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:

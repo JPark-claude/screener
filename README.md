@@ -64,6 +64,33 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 처음 한 번만 설정이 필요합니다: 저장소 **Settings → Pages → Build and deployment → Source**를
 **GitHub Actions**로 바꾸세요. 주소는 `https://<계정>.github.io/screener/`입니다.
 
+## 텔레그램 알림
+
+자동 갱신이 돌 때마다 **새로 나온 매수 신호**를 텔레그램으로 보내고, 장 마감 뒤 하루 한 번 **요약**
+(지수 위치, 강한·약한 테마, 매수 후보 상위 10)을 보냅니다.
+
+- 대상: 점수 5점 이상 종목의 그날 매수 신호(매수2국면, 힛트선 지지, 속임형 하락 후 반등, 기준선 돌파·상승각 탄생,
+  볼린저200 상한 돌파, 2060데드 단기매수, 매수4국면 반등, 매수1국면)와 테마 ETF(3점 이상)의 매수 신호
+- 같은 종목·신호·날짜는 한 번만 보냅니다. 보낸 기록은 홈페이지의 `alerts.json`에 남겨 다음 실행이 이어 씁니다.
+- 장중 신호에는 "장중(미확정)"이 붙습니다. 종가가 확정되면 사라질 수 있습니다.
+- 처음 켰을 때는 이미 떠 있는 신호를 한꺼번에 보내지 않고 "알림을 시작합니다" 한 통만 보냅니다.
+
+### 설정 (한 번만)
+
+1. 텔레그램에서 **@BotFather**에게 `/newbot`을 보내 봇을 만들고 **토큰**을 받습니다.
+2. 만든 봇과의 대화창을 열어 아무 말이나 한 번 보냅니다.
+3. 브라우저에서 `https://api.telegram.org/bot<토큰>/getUpdates`를 열어 `"chat":{"id":` 뒤의 숫자(**채팅 ID**)를 확인합니다.
+   (그룹방으로 받으려면 봇을 그룹에 초대하고 그룹에서 말을 한 뒤 확인. 그룹 ID는 `-`로 시작)
+4. GitHub 저장소 **Settings → Secrets and variables → Actions → New repository secret**에 두 개를 넣습니다.
+   - `TELEGRAM_BOT_TOKEN`: 봇 토큰
+   - `TELEGRAM_CHAT_ID`: 채팅 ID (여러 곳이면 쉼표로)
+5. **Actions → 홈페이지 갱신 → Run workflow**에서 "텔레그램 연결 확인 메시지 보내기"를 체크하고 실행하면 확인 메시지가 옵니다.
+
+선택: 같은 화면의 **Variables** 탭에서 `ALERT_MIN_SCORE`(기본 5), `ALERT_SIGNALS`(예: `매수2국면,기준선 돌파`)로
+알림 기준을 바꿀 수 있습니다.
+
+직접 확인: `python -m screener.notify --data results/latest.json --state results/alerts.json --dry-run`
+
 ## 이평선 이름 (1권)
 
 | 이평 | 이름 | 의미 |

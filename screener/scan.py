@@ -536,6 +536,7 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         "legend": report.legend(cfg),
     }
     out = Path(args.out) / f"screen_{date.today():%Y%m%d}.html"
+    report.write_json(data, Path(args.out) / "latest.json")  # 텔레그램 알림 등에서 읽는다
     return report.write_html(data, out)
 
 

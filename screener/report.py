@@ -48,6 +48,11 @@ def _clean(o):
     return o
 
 
+def write_json(data: dict, path: Path) -> Path:
+    path.write_text(json.dumps(_clean(data), ensure_ascii=False, allow_nan=False), encoding="utf-8")
+    return path
+
+
 def write_html(data: dict, path: Path) -> Path:
     tpl = (Path(__file__).parent / "report_template.html").read_text(encoding="utf-8")
     js = json.dumps(_clean(data), ensure_ascii=False, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
