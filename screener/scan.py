@@ -63,6 +63,31 @@ NON_COMMON = (
 )
 
 
+# ---------------------------------------------------------------- 테마 ETF
+def load_themes(path: str | None = None) -> pd.DataFrame:
+    """세부 섹터·테마 ETF 목록 (그룹, 티커, 이름). 기본은 screener/data/theme_etfs.csv."""
+    return pd.read_csv(path or DATA_DIR / "theme_etfs.csv", dtype=str).dropna()
+
+
+def ret_pct(df: pd.DataFrame, n: int) -> float | None:
+    c = df["Close"]
+    return round((c.iloc[-1] / c.iloc[-n - 1] - 1) * 100, 1) if len(c) > n else None
+
+
+def scan_themes(args, cfg) -> list[dict]:
+    th = load_themes(args.theme_file)
+    px = fetch_prices(th["티커"].tolist(), args.years, args.csv_dir)
+    rows = []
+    for _, t in th.iterrows():
+        df = px.get(t["티커"])
+        if df is None:
+            continue
+        r = analyze(df, cfg)
+        rows.append({"group": t["그룹"], "etf": t["티커"], "name": t["이름"], "r": r, "df": df,
+                     "r20": ret_pct(df, 20), "r60": ret_pct(df, 60)})
+    return rows
+
+
 # ---------------------------------------------------------------- 종목 목록
 def _fetch_exchange(ex: str) -> pd.DataFrame:
     """거래소 전체 상장 목록(나스닥 스크리너 데이터). GitHub 사본 → 나스닥 API 순으로 시도."""
@@ -154,7 +179,7 @@ def universe(args) -> pd.DataFrame:
         sp = pd.read_csv(DATA_DIR / "sp500.csv")
         return uni.merge(sp, on="Symbol", how="left").fillna({"Name": uni["Symbol"], "Sector": "-"})
     if args.csv_dir:
-        skip = set(INDEXES) | set(SECTOR_ETFS)
+        skip = set(INDEXES) | set(SECTOR_ETFS) | set(load_themes(args.theme_file)["티커"])
         syms = sorted(p.stem for p in Path(args.csv_dir).glob("*.csv") if p.stem not in skip)
         return pd.DataFrame({"Symbol": syms, "Name": syms, "Sector": "-"})
     frames = []
@@ -290,6 +315,16 @@ def run(args) -> pd.DataFrame:
         for score, sym, sec, r in sorted(rows, key=lambda x: -x[0]):
             print(_summary_line(f"{sym} {sec} [{score:+d}]", r))
 
+    theme_rows = []
+    if not args.no_themes:
+        print("\n■ 2-2. 세부 섹터·테마 ETF - 강한 순 / 약한 순")
+        theme_rows = scan_themes(args, cfg)
+        ordered = sorted(theme_rows, key=lambda x: -x["r"]["score"])
+        for label, part in (("강한 테마", ordered[:8]), ("약한 테마", ordered[::-1][:8])):
+            print(f"  [{label}]")
+            for x in part:
+                print(_summary_line(f"{x['etf']} {x['name']} [{x['r']['score']:+d}]", x["r"]))
+
     print("\n■ 3. 종목 목록 준비")
     uni = universe(args)
     print(f"\n■ 3. 종목 스캔: {len(uni):,}종목 (최근 {cfg.lookback}거래일 신호)")
@@ -363,12 +398,12 @@ def run(args) -> pd.DataFrame:
     res.to_csv(f, index=False, encoding="utf-8-sig")
     print(f"\n전체 결과 저장: {f}")
     if not args.no_html:
-        h = write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, len(uni))
+        h = write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, len(uni), theme_rows)
         print(f"웹페이지 저장: {h}  (브라우저로 열어 보세요)")
     return res
 
 
-def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni) -> Path:
+def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, theme_rows=()) -> Path:
     """결과를 한 장짜리 HTML로 저장한다. 차트용 종가는 점수 상위·하위 종목만 넣는다."""
     base = idx.get("^GSPC")
     if base is None:
@@ -425,6 +460,15 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni) ->
             {"etf": sym, "sector": sec, "sc": int(score), "state": r["state"], "sig": report.sig_list(r["signals"])}
             for score, sym, sec, r in etf_rows
         ],
+        "themes": [
+            {
+                "group": x["group"], "etf": x["etf"], "name": x["name"], "sc": int(x["r"]["score"]),
+                "state": x["r"]["state"], "sig": report.sig_list(x["r"]["signals"]),
+                "p": x["r"]["close"], "r20": x["r20"], "r60": x["r60"], "n": len(x["df"]),
+                "c": report.closes_on(x["df"], cal),
+            }
+            for x in theme_rows
+        ],
         "stocks": stocks,
         "legend": report.legend(cfg),
     }
@@ -449,6 +493,8 @@ def main(argv=None):
     p.add_argument("--min-dollar-vol", type=float, default=10.0, help="최소 20일 평균 거래대금($M). 0이면 제한 없음")
     p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
     p.add_argument("--no-sectors", action="store_true", help="섹터 ETF 분석 생략")
+    p.add_argument("--no-themes", action="store_true", help="세부 섹터·테마 ETF 분석 생략")
+    p.add_argument("--theme-file", help="테마 ETF 목록 CSV (그룹,티커,이름). 기본: screener/data/theme_etfs.csv")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
     p.add_argument("--min-coverage", type=float, default=0.5, help="시세를 받은 비율이 이보다 낮으면 실패로 끝냄")
     p.add_argument("--no-html", action="store_true", help="웹페이지(HTML) 만들지 않기")

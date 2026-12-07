@@ -40,6 +40,9 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 
 1. **지수**: S&P 500, 나스닥 종합, 러셀 2000의 위치와 신호
 2. **업종**: 섹터 ETF(XLK, SMH, XLF, XLV 등 12개)를 같은 규칙으로 분석해 강한 순으로
+   - **세부 섹터·테마 ETF** 58개(DRAM 메모리, SOXX 반도체, BUG·CIBR 사이버보안, NLR 원자력, URA 우라늄,
+     GRID 전력망, GDX 금광, KRE 지역은행, XBI 바이오, ITA 방산, UFO 우주 등)를 10개 그룹으로 묶어 같은 규칙으로 분석.
+     목록은 `screener/data/theme_etfs.csv`(그룹,티커,이름)에서 더하거나 뺄 수 있고, `--theme-file`로 다른 목록을 쓸 수 있습니다.
 3. **종목**: 점수순 매수 후보와 매도·회피 목록, 그리고 섹터별 신호 분포(주도 업종 찾기)
 
 ## 자동 갱신 홈페이지 (GitHub Pages)

@@ -51,6 +51,21 @@ h2{font-size:24px;line-height:1.15;font-weight:800;font-stretch:108%;margin:0 0 
 .chip.k-주의{border-style:dashed;color:var(--blue)}
 .chip.k-참고{color:var(--mut)}
 .board{margin-top:18px;border-top:2px solid var(--ink)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:22px 28px;margin-top:18px}
+.tg{border-top:2px solid var(--ink)}
+.tg .gh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;align-items:baseline;padding:8px 0 4px}
+.tg .gh b{font-size:17px;white-space:nowrap}
+.tg .gh span{font-size:13px;color:var(--mut)}
+.tr{display:grid;grid-template-columns:3.6em minmax(0,1fr) 4em 2.6em;gap:8px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px}
+.tr:hover{background:var(--soft)}
+.tr .tk{font-weight:800;font-stretch:112%}
+.tr .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr .nm small{display:block;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tr .rt{text-align:right;font-size:14px}
+.tr .s{text-align:right;font-weight:800;font-stretch:112%;font-size:18px}
+.tdet{padding:6px 2px 12px;border-bottom:1px solid var(--line)}
+.tdet .fig{height:200px}
+.tseg{margin-top:14px;width:max-content;max-width:100%}
 .brow{display:grid;grid-template-columns:minmax(0,11em) 4.2em minmax(0,1fr) minmax(0,1fr) 4em;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .brow.h{font-size:13px;color:var(--mut);padding:6px 0}
 .brow .nm small{display:block;color:var(--mut);font-size:13px}
@@ -118,6 +133,13 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
   <div class="board" id="board"></div>
 </div></section>
 
+<section class="band" style="padding-top:0" id="themes-sec"><div class="wrap">
+  <h2>2-2. 세부 섹터·테마 ETF</h2>
+  <p class="sub" id="tlede">메모리, 사이버보안, 원자력처럼 좁은 테마로 돈이 어디에 몰리는지 봅니다. 행을 누르면 차트가 열립니다.</p>
+  <div class="seg tseg" role="group" aria-label="테마 정렬"><button id="t-grp" aria-pressed="true">그룹별</button><button id="t-score" aria-pressed="false">점수순</button><button id="t-r20" aria-pressed="false">20일 수익률순</button></div>
+  <div class="tgrid" id="tgrid"></div>
+</div></section>
+
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2>3. 종목</h2>
   <p class="sub">행을 누르면 차트와 신호 설명이 열립니다.</p>
@@ -156,7 +178,7 @@ const md = s => s.slice(5).replace('-', '/');
 const chips = sigs => sigs.map(([n, k, d]) => `<span class="chip k-${esc(k)}">${esc(n)} <span class="num">${esc(md(d))}</span></span>`).join('');
 
 /* 이동평균·볼린저200 (종가에서 계산) */
-const ma = (a, n) => a.map((_, i) => { if (i < n - 1) return null; let s = 0; for (let j = i - n + 1; j <= i; j++) s += a[j]; return s / n; });
+const ma = (a, n) => a.map((_, i) => { if (i < n - 1) return null; let s = 0; for (let j = i - n + 1; j <= i; j++) { if (a[j] == null) return null; s += a[j]; } return s / n; });
 const bb = a => { const m = ma(a, 200); return a.map((_, i) => { if (m[i] == null) return [null, null]; let v = 0; for (let j = i - 199; j <= i; j++) v += (a[j] - m[i]) ** 2; const sd = Math.sqrt(v / 200); return [m[i] + 2 * sd, m[i] - 2 * sd]; }); };
 
 function chart(svg, closes, sigs, opt = {}) {
@@ -217,7 +239,7 @@ if (D.generated) {
   paint(); setInterval(paint, 60000);
   /* 새 버전이 올라왔을 만한 때 페이지를 다시 읽는다 (보고 있을 때만, 차트를 열어 둔 동안은 미룸) */
   const loaded = Date.now(), every = 10 * 60000;
-  const maybeReload = () => { if (document.visibilityState === 'visible' && !open && Date.now() - loaded > every && location.protocol.startsWith('http')) location.reload(); };
+  const maybeReload = () => { if (document.visibilityState === 'visible' && !open && !topen && Date.now() - loaded > every && location.protocol.startsWith('http')) location.reload(); };
   setInterval(maybeReload, 60000); document.addEventListener('visibilitychange', maybeReload);
 }
 const ga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };
@@ -250,6 +272,39 @@ $('board').innerHTML = `<div class="brow h"><span>섹터</span><span style="text
     <span class="bar l"><i style="width:${o.x / maxN * 80}%"></i><span class="num">${o.x || ''}</span></span>
     <span class="bar r"><i style="width:${o.b / maxN * 80}%"></i><span class="num">${o.b || ''}</span></span>
     <span class="avg num ${cls(o.sum)}" style="text-align:right">${o.n ? (o.sum / o.n).toFixed(2) : '–'}</span></div>`; }).join('');
+
+/* 2-2. 테마 ETF */
+const TH = D.themes || [];
+let tmode = 'grp', topen = null;
+const pct = v => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(1) + '%';
+const trow = x => `<div class="tr" tabindex="0" data-e="${esc(x.etf)}" aria-expanded="${topen === x.etf}"><span class="tk">${esc(x.etf)}</span>
+  <span class="nm">${esc(x.name)}<small>${esc(x.state.split(' /')[0])}${x.sig.length ? ' · ' + esc(x.sig.map(s => s[0]).join(', ')) : ''}</small></span>
+  <span class="rt num ${cls(x.r20 ?? 0)}" title="20일 수익률">${pct(x.r20)}</span><span class="s num ${cls(x.sc)}">${sgn(x.sc)}</span></div>` +
+  (topen === x.etf ? `<div class="tdet"><div class="fig"><svg id="tc-${esc(x.etf)}" aria-label="${esc(x.etf)} 차트"></svg></div><div class="chips">${chips(x.sig)}</div>
+  <p class="state" style="margin:6px 0 0">$${fmt(x.p)} · 60일 ${pct(x.r60)}${x.n < 240 ? ' · 상장 ' + x.n + '거래일이라 240일 기준선은 아직 없음' : ''}</p></div>` : '');
+function renderThemes() {
+  if (!TH.length) { $('themes-sec').hidden = true; return; }
+  let groups;
+  if (tmode === 'grp') {
+    const g = {}; for (const x of TH) (g[x.group] ||= []).push(x);
+    groups = Object.entries(g).map(([k, v]) => [k, v.sort((a, b) => b.sc - a.sc || (b.r20 ?? 0) - (a.r20 ?? 0)), v.reduce((t, x) => t + x.sc, 0) / v.length]).sort((a, b) => b[2] - a[2]);
+  } else {
+    const key = tmode === 'score' ? (a, b) => b.sc - a.sc || (b.r20 ?? 0) - (a.r20 ?? 0) : (a, b) => (b.r20 ?? -1e9) - (a.r20 ?? -1e9);
+    const all = [...TH].sort(key), h = Math.ceil(all.length / 2);
+    groups = [['강한 쪽', all.slice(0, h), null], ['약한 쪽', all.slice(h), null]];
+  }
+  $('tgrid').innerHTML = groups.map(([k, v, avg]) => `<div class="tg"><div class="gh"><b>${esc(k)}</b><span>${avg != null ? '평균 점수 <b class="num ' + cls(avg) + '">' + avg.toFixed(1) + '</b> · ' : ''}${v.length}개 · 20일 수익률 · 점수</span></div>${v.map(trow).join('')}</div>`).join('');
+  const o = topen && TH.find(x => x.etf === topen);
+  if (o) { const el = document.getElementById('tc-' + o.etf); if (el) chart(el, o.c, o.sig); }
+}
+const best = [...TH].sort((a, b) => b.sc - a.sc || (b.r20 ?? 0) - (a.r20 ?? 0));
+if (best.length > 5) $('tlede').textContent = `가장 강한 테마는 ${best.slice(0, 3).map(x => x.name + '(' + x.etf + ')').join(', ')}, 가장 약한 테마는 ${best.slice(-3).reverse().map(x => x.name + '(' + x.etf + ')').join(', ')}입니다. 행을 누르면 차트가 열립니다.`;
+const setT = m => { tmode = m; topen = null; for (const b of ['grp', 'score', 'r20']) $('t-' + b).setAttribute('aria-pressed', b === m); renderThemes(); };
+$('t-grp').onclick = () => setT('grp'); $('t-score').onclick = () => setT('score'); $('t-r20').onclick = () => setT('r20');
+const ttoggle = r => { topen = topen === r.dataset.e ? null : r.dataset.e; renderThemes(); };
+$('tgrid').addEventListener('click', e => { const r = e.target.closest('.tr'); if (r) ttoggle(r); });
+$('tgrid').addEventListener('keydown', e => { const r = e.target.closest('.tr'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ttoggle(r); } });
+renderThemes();
 
 /* 3. 종목 목록 */
 const sigCount = {};

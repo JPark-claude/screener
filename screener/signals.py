@@ -261,7 +261,10 @@ def trend_state(d: pd.DataFrame) -> str:
     """현재 위치를 기준선(240)과 세력선(20) 기준으로 요약."""
     last = d.iloc[-1]
     if pd.isna(last.get("ma240")):
-        return "데이터 부족(240일 미만)"
+        if pd.isna(last.get("ma60")):
+            return "데이터 부족(60일 미만)"
+        arr = "↑" if last["ma20"] > last["ma60"] else "↓"
+        return f"신규(240일 미만) / 20-60 {arr}"
     s240 = slope(d["ma240"], 20).iloc[-1]
     above = last["Close"] > last["ma240"]
     if above and s240 > 0:
