@@ -100,6 +100,8 @@ def test_scan_csv_end_to_end(tmp_path):
     main(["--csv-dir", str(tmp_path), "--out", str(tmp_path / "out"), "--lookback", "250"])
     out = pd.read_csv(next((tmp_path / "out").glob("screen_*.csv")))
     assert set(out["티커"]) == {"AAA", "BBB"}
+    html = next((tmp_path / "out").glob("screen_*.html")).read_text(encoding="utf-8")
+    assert "__DATA__" not in html and "AAA" in html and "NaN" not in html
 
 
 def test_us_listings_common_stock_only(monkeypatch):

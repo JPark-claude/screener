@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from . import report
 from .signals import BUY, SELL, WARN, INFO, Config, analyze
 
 INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000"}
@@ -166,6 +167,7 @@ def universe(args) -> pd.DataFrame:
         if args.min_mcap:
             keep &= lst["MarketCap"].fillna(0) >= args.min_mcap
         lst = lst[keep]
+        args._listed = n0
         print(f"  상장 보통주 {n0:,}종목 중 가격·거래대금·시총 조건 통과 {len(lst):,}종목")
         frames.append(lst[["Symbol", "Name", "Sector"]])
     if "SP500" in args.universe:
@@ -248,11 +250,14 @@ def run(args) -> pd.DataFrame:
     print("=" * 78)
     print("■ 1. 지수 먼저 (추세는 모든 것에 우선한다)")
     idx = fetch_prices(list(INDEXES), args.years, args.csv_dir)
+    idx_res = {}
     for sym, name in INDEXES.items():
         if sym in idx:
-            print(_summary_line(f"{name} ({sym})", analyze(idx[sym], cfg)))
+            idx_res[sym] = analyze(idx[sym], cfg)
+            print(_summary_line(f"{name} ({sym})", idx_res[sym]))
 
     sector_score: dict[str, int] = {}
+    etf_rows = []
     if not args.no_sectors:
         print("\n■ 2. 업종 (섹터 ETF) - 강한 순")
         etf = fetch_prices(list(SECTOR_ETFS), args.years, args.csv_dir)
@@ -262,6 +267,7 @@ def run(args) -> pd.DataFrame:
                 r = analyze(etf[sym], cfg)
                 rows.append((r["score"], sym, sec, r))
                 sector_score[sec] = r["score"]
+        etf_rows = rows
         for score, sym, sec, r in sorted(rows, key=lambda x: -x[0]):
             print(_summary_line(f"{sym} {sec} [{score:+d}]", r))
 
@@ -297,6 +303,7 @@ def run(args) -> pd.DataFrame:
                 "볼린저200상단": round(r["bb_upper"], 2) if r["bb_upper"] else None,
                 "거래대금($M)": round(dollar_vol, 1),
                 "_names": [s.name for s in r["signals"]],
+                "_sigs": r["signals"],
             }
         )
     res = pd.DataFrame(rows)
@@ -309,6 +316,7 @@ def run(args) -> pd.DataFrame:
     else:
         res = res[res["_names"].str.len() > 0]
     res = res.sort_values(["점수", "섹터점수"], ascending=False).drop(columns="_names")
+    sigs = res.pop("_sigs")
 
     pd.set_option("display.unicode.east_asian_width", True)
     pd.set_option("display.width", 250)
@@ -332,7 +340,72 @@ def run(args) -> pd.DataFrame:
     f = out / f"screen_{date.today():%Y%m%d}.csv"
     res.to_csv(f, index=False, encoding="utf-8-sig")
     print(f"\n전체 결과 저장: {f}")
+    if not args.no_html:
+        h = write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, len(uni))
+        print(f"웹페이지 저장: {h}  (브라우저로 열어 보세요)")
     return res
+
+
+def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni) -> Path:
+    """결과를 한 장짜리 HTML로 저장한다. 차트용 종가는 점수 상위·하위 종목만 넣는다."""
+    base = idx.get("^GSPC")
+    if base is None:
+        base = max(list(prices.values()) + list(idx.values()), key=len)
+    cal = base.index[-report.CHART_DAYS :]
+    ranked = res.sort_values("점수")
+    chart_set = set(ranked.head(args.chart_top)["티커"]) | set(ranked.tail(args.chart_top)["티커"])
+    stocks = []
+    for (_, row), sg in zip(res.iterrows(), sigs):
+        t = row["티커"]
+        d = {
+            "t": t,
+            "n": row["종목"],
+            "s": row["섹터"],
+            "p": row["종가"],
+            "sc": int(row["점수"]),
+            "ss": None if pd.isna(row["섹터점수"]) else int(row["섹터점수"]),
+            "st": row["위치"],
+            "sig": report.sig_list(sg),
+            "tgt": row["세력선(1차목표)"],
+            "bbu": row["볼린저200상단"],
+            "dv": row["거래대금($M)"],
+        }
+        if t in chart_set:
+            d["c"] = report.closes_on(prices[t], cal)
+        stocks.append(d)
+    listed = getattr(args, "_listed", None)
+    note = (
+        f"미국 상장 보통주 {listed:,}종목 중 주가 ${args.min_price:g} 이상, 거래대금 ${args.min_dollar_vol:g}M 이상인 "
+        f"{n_uni:,}종목을 보고, 신호가 나온 {len(res):,}종목을 담았습니다."
+        if listed
+        else f"{n_uni:,}종목을 보고, 신호가 나온 {len(res):,}종목을 담았습니다."
+    )
+    data = {
+        "date": base.index[-1].strftime("%Y-%m-%d"),
+        "lookback": cfg.lookback,
+        "cal": [d.strftime("%Y-%m-%d") for d in cal],
+        "universe": {"listed": listed, "scanned": n_uni, "with_signals": len(res), "note": note},
+        "indexes": [
+            {
+                "sym": sym,
+                "name": INDEXES[sym],
+                "close": r["close"],
+                "state": r["state"],
+                "sc": int(r["score"]),
+                "sig": report.sig_list(r["signals"]),
+                "c": report.closes_on(idx[sym], cal),
+            }
+            for sym, r in idx_res.items()
+        ],
+        "sectors": [
+            {"etf": sym, "sector": sec, "sc": int(score), "state": r["state"], "sig": report.sig_list(r["signals"])}
+            for score, sym, sec, r in etf_rows
+        ],
+        "stocks": stocks,
+        "legend": report.legend(cfg),
+    }
+    out = Path(args.out) / f"screen_{date.today():%Y%m%d}.html"
+    return report.write_html(data, out)
 
 
 def main(argv=None):
@@ -353,6 +426,8 @@ def main(argv=None):
     p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
     p.add_argument("--no-sectors", action="store_true", help="섹터 ETF 분석 생략")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
+    p.add_argument("--no-html", action="store_true", help="웹페이지(HTML) 만들지 않기")
+    p.add_argument("--chart-top", type=int, default=150, help="웹페이지에 차트를 넣을 점수 상위·하위 종목 수(각각)")
     p.add_argument("--show", type=int, default=30)
     p.add_argument("--out", default="results")
     run(p.parse_args(argv))
