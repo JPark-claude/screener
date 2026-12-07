@@ -88,6 +88,61 @@ def scan_themes(args, cfg) -> list[dict]:
     return rows
 
 
+def fetch_holdings(symbols: list[str]) -> dict[str, list]:
+    """ETF 상위 10개 구성종목 [(티커, 이름, 비중)] (Yahoo). 실패하거나 없는 ETF는 빈 목록."""
+    try:
+        import yfinance as yf
+    except ImportError:
+        return {}
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(sym):
+        try:
+            h = yf.Ticker(yahoo_symbol(sym)).funds_data.top_holdings
+            return sym, [(str(i), str(r.get("Name", i)), float(r.get("Holding Percent", 0))) for i, r in h.iterrows()]
+        except Exception:
+            return sym, []
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        return dict(ex.map(one, symbols))
+
+
+def attach_holdings(theme_rows: list[dict], prices: dict, cfg, args) -> None:
+    """테마 ETF마다 구성종목의 국면 분석 결과를 붙인다. 스캔하지 않은 종목(해외 상장 등)은 따로 받는다."""
+    hold = fetch_holdings([x["etf"] for x in theme_rows])
+    syms = {h[0] for v in hold.values() for h in v}
+    need = sorted(s for s in syms if s not in prices)
+    extra = fetch_prices(need, args.years, None, yahoo_format=True) if need else {}
+    # Yahoo 보유종목의 한국 코드가 .KQ로 오는데 실제로는 .KS인 경우가 있다
+    retry = {s: s[:-3] + ".KS" for s in need if s.endswith(".KQ") and s not in extra}
+    if retry:
+        got = fetch_prices(list(retry.values()), args.years, None, yahoo_format=True)
+        for a, b in retry.items():
+            if b in got:
+                extra[a] = got[b]
+    cache: dict[str, dict] = {}
+    for x in theme_rows:
+        out = []
+        for sym, name, w in hold.get(x["etf"], []):
+            df = prices.get(sym, extra.get(sym))
+            if df is not None and df["Close"].tail(60).nunique() <= 3:
+                df = None  # 머니마켓 등 현금성 자산 (가격이 거의 안 움직임)
+            if df is None:  # 현금성 자산·받지 못한 종목은 이름과 비중만
+                out.append({"t": sym, "n": name, "w": round(w * 100, 1)})
+                continue
+            if sym not in cache:
+                r = analyze(df, cfg)
+                cache[sym] = {"sc": int(r["score"]), "st": r["state"], "sig": report.sig_list(r["signals"]),
+                              "p": report._r(r["close"]), "r20": ret_pct(df, 20)}
+            shown = retry.get(sym, sym) if sym in retry else sym
+            us = "." not in sym and not sym[:1].isdigit()  # 미국 상장(달러) 여부
+            out.append({"t": shown, "n": name, "w": round(w * 100, 1), "us": us, **cache[sym]})
+        x["holdings"] = out
+        scored = [h for h in out if "sc" in h and h["w"] > 0]
+        tw = sum(h["w"] for h in scored)
+        x["hscore"] = round(sum(h["sc"] * h["w"] for h in scored) / tw, 1) if tw else None
+
+
 # ---------------------------------------------------------------- 종목 목록
 def _fetch_exchange(ex: str) -> pd.DataFrame:
     """거래소 전체 상장 목록(나스닥 스크리너 데이터). GitHub 사본 → 나스닥 API 순으로 시도."""
@@ -217,7 +272,7 @@ def _clean(df: pd.DataFrame | None) -> pd.DataFrame | None:
     return df if len(df) >= 60 else None
 
 
-def fetch_prices(symbols: list[str], years: float, csv_dir: str | None) -> dict[str, pd.DataFrame]:
+def fetch_prices(symbols: list[str], years: float, csv_dir: str | None, yahoo_format: bool = False) -> dict[str, pd.DataFrame]:
     """여러 종목 시세를 한 번에 받는다. 결과 키는 원래 심볼."""
     out: dict[str, pd.DataFrame] = {}
     if csv_dir:
@@ -232,7 +287,7 @@ def fetch_prices(symbols: list[str], years: float, csv_dir: str | None) -> dict[
         import yfinance as yf
     except ImportError:
         sys.exit("yfinance 가 필요합니다: pip install -r requirements.txt")
-    ymap = {yahoo_symbol(s): s for s in symbols}
+    ymap = {(s if yahoo_format else yahoo_symbol(s)): s for s in symbols}
 
     def grab(tickers: list[str]) -> None:
         step = 200
@@ -397,6 +452,12 @@ def run(args) -> pd.DataFrame:
     f = out / f"screen_{date.today():%Y%m%d}.csv"
     res.to_csv(f, index=False, encoding="utf-8-sig")
     print(f"\n전체 결과 저장: {f}")
+    if theme_rows and not args.no_holdings and not args.csv_dir:
+        print("\n■ 테마 ETF 구성종목 분석")
+        attach_holdings(theme_rows, prices, cfg, args)
+        for x in sorted(theme_rows, key=lambda x: -(x.get("hscore") or -99))[:5]:
+            top = ", ".join(f"{h['t']}({h['sc']:+d})" for h in x.get("holdings", []) if "sc" in h)[:90]
+            print(f"  {x['etf']:5} {x['name']:<12} 구성종목 가중점수 {x['hscore']:+.1f}  {top}")
     if not args.no_html:
         h = write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, len(uni), theme_rows)
         print(f"웹페이지 저장: {h}  (브라우저로 열어 보세요)")
@@ -466,6 +527,8 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
                 "state": x["r"]["state"], "sig": report.sig_list(x["r"]["signals"]),
                 "p": x["r"]["close"], "r20": x["r20"], "r60": x["r60"], "n": len(x["df"]),
                 "c": report.closes_on(x["df"], cal),
+                "h": x.get("holdings", []),
+                "hs": x.get("hscore"),
             }
             for x in theme_rows
         ],
@@ -494,6 +557,7 @@ def main(argv=None):
     p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
     p.add_argument("--no-sectors", action="store_true", help="섹터 ETF 분석 생략")
     p.add_argument("--no-themes", action="store_true", help="세부 섹터·테마 ETF 분석 생략")
+    p.add_argument("--no-holdings", action="store_true", help="테마 ETF 구성종목 분석 생략")
     p.add_argument("--theme-file", help="테마 ETF 목록 CSV (그룹,티커,이름). 기본: screener/data/theme_etfs.csv")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
     p.add_argument("--min-coverage", type=float, default=0.5, help="시세를 받은 비율이 이보다 낮으면 실패로 끝냄")

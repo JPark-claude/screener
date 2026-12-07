@@ -117,3 +117,18 @@ def test_us_listings_common_stock_only(monkeypatch):
     assert not lst["Name"].str.contains("Warrant|Preferred|Notes due", case=False).any()
     assert {"AAPL", "JPM", "COST"} <= set(lst["Symbol"])
     assert lst.set_index("Symbol").at["COST", "Sector"] == "Consumer Staples"
+
+
+def test_attach_holdings(monkeypatch):
+    import types
+    import screener.scan as scan
+
+    up, flat = make_df(wave(400, 100, 0.003)), make_df(np.ones(400))
+    monkeypatch.setattr(scan, "fetch_holdings", lambda syms: {"XYZ": [("AAA", "A Co", 0.6), ("CCO.TO", "C Co", 0.3), ("CASH", "Money Mkt", 0.1)]})
+    monkeypatch.setattr(scan, "fetch_prices", lambda syms, *a, **k: {s: (flat if s == "CASH" else up) for s in syms if s != "NONE"})
+    rows = [{"etf": "XYZ"}]
+    scan.attach_holdings(rows, {"AAA": up}, scan.Config(), types.SimpleNamespace(years=2))
+    h = {x["t"]: x for x in rows[0]["holdings"]}
+    assert h["AAA"]["us"] and not h["CCO.TO"]["us"]
+    assert "sc" not in h["CASH"]  # 현금성 자산은 점수 없음
+    assert rows[0]["hscore"] is not None

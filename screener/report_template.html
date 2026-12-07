@@ -65,6 +65,15 @@ h2{font-size:24px;line-height:1.15;font-weight:800;font-stretch:108%;margin:0 0 
 .tr .s{text-align:right;font-weight:800;font-stretch:112%;font-size:18px}
 .tdet{padding:6px 2px 12px;border-bottom:1px solid var(--line)}
 .tdet .fig{height:200px}
+.hl{margin-top:12px;border-top:1px solid var(--ink)}
+.hl .hh{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 10px;font-size:13px;color:var(--mut);padding:6px 0 2px}
+.hr{display:grid;grid-template-columns:minmax(0,1fr) 3.4em 4em 2.4em;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.hr .hn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr .hn b{font-weight:800;font-stretch:110%;margin-right:6px}
+.hr .hn small{display:block;font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hr .r{text-align:right}
+.hr .s{text-align:right;font-weight:800;font-stretch:112%;font-size:16px}
+.hr a{color:inherit;text-decoration:underline;text-decoration-color:var(--mut);text-underline-offset:3px;cursor:pointer}
 .tseg{margin-top:14px;width:max-content;max-width:100%}
 .brow{display:grid;grid-template-columns:minmax(0,11em) 4.2em minmax(0,1fr) minmax(0,1fr) 4em;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
 .brow.h{font-size:13px;color:var(--mut);padding:6px 0}
@@ -281,7 +290,21 @@ const trow = x => `<div class="tr" tabindex="0" data-e="${esc(x.etf)}" aria-expa
   <span class="nm">${esc(x.name)}<small>${esc(x.state.split(' /')[0])}${x.sig.length ? ' · ' + esc(x.sig.map(s => s[0]).join(', ')) : ''}</small></span>
   <span class="rt num ${cls(x.r20 ?? 0)}" title="20일 수익률">${pct(x.r20)}</span><span class="s num ${cls(x.sc)}">${sgn(x.sc)}</span></div>` +
   (topen === x.etf ? `<div class="tdet"><div class="fig"><svg id="tc-${esc(x.etf)}" aria-label="${esc(x.etf)} 차트"></svg></div><div class="chips">${chips(x.sig)}</div>
-  <p class="state" style="margin:6px 0 0">$${fmt(x.p)} · 60일 ${pct(x.r60)}${x.n < 240 ? ' · 상장 ' + x.n + '거래일이라 240일 기준선은 아직 없음' : ''}</p></div>` : '');
+  <p class="state" style="margin:6px 0 0">$${fmt(x.p)} · 60일 ${pct(x.r60)}${x.n < 240 ? ' · 상장 ' + x.n + '거래일이라 240일 기준선은 아직 없음' : ''}</p>${holdings(x)}</div>` : '');
+const inList = new Set(S.map(s => s.t));
+function holdings(x) {
+  const H = x.h || [];
+  if (!H.length) return `<p class="state" style="margin-top:10px">구성종목 정보가 없습니다 (현물·선물을 담는 ETF 등).</p>`;
+  const rows = H.map(h => {
+    const has = h.sc != null, cur = h.us ? '$' : '';
+    const nm = inList.has(h.t) ? `<a data-jump="${esc(h.t)}">${esc(h.t)}</a>` : esc(h.t);
+    const sub = has ? esc(h.st.split(' /')[0]) + (h.sig.length ? ' · ' + esc(h.sig.map(s => s[0]).join(', ')) : '') : '가격 정보 없음 (현금·비상장·해외 코드)';
+    return `<div class="hr"><span class="hn"><b>${nm}</b>${esc(h.n)}<small>${sub}</small></span>
+      <span class="r num">${h.w.toFixed(1)}%</span><span class="r num ${has ? cls(h.r20 ?? 0) : ''}">${has ? pct(h.r20) : '–'}</span><span class="s num ${has ? cls(h.sc) : ''}">${has ? sgn(h.sc) : '–'}</span></div>`;
+  }).join('');
+  const tw = H.reduce((t, h) => t + h.w, 0);
+  return `<div class="hl"><div class="hh"><span>상위 ${H.length}개 구성종목 · 비중 합 ${tw.toFixed(0)}%</span><span>${x.hs != null ? '비중 가중 점수 <b class="num ' + cls(x.hs) + '">' + sgn(x.hs) + '</b> · ' : ''}비중 · 20일 · 점수</span></div>${rows}</div>`;
+}
 function renderThemes() {
   if (!TH.length) { $('themes-sec').hidden = true; return; }
   let groups;
@@ -302,7 +325,11 @@ if (best.length > 5) $('tlede').textContent = `가장 강한 테마는 ${best.sl
 const setT = m => { tmode = m; topen = null; for (const b of ['grp', 'score', 'r20']) $('t-' + b).setAttribute('aria-pressed', b === m); renderThemes(); };
 $('t-grp').onclick = () => setT('grp'); $('t-score').onclick = () => setT('score'); $('t-r20').onclick = () => setT('r20');
 const ttoggle = r => { topen = topen === r.dataset.e ? null : r.dataset.e; renderThemes(); };
-$('tgrid').addEventListener('click', e => { const r = e.target.closest('.tr'); if (r) ttoggle(r); });
+$('tgrid').addEventListener('click', e => {
+  const j = e.target.closest('[data-jump]');
+  if (j) { e.preventDefault(); jumpTo(j.dataset.jump); return; }
+  const r = e.target.closest('.tr'); if (r) ttoggle(r);
+});
 $('tgrid').addEventListener('keydown', e => { const r = e.target.closest('.tr'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ttoggle(r); } });
 renderThemes();
 
@@ -336,6 +363,11 @@ function render() {
   $('more').hidden = r.length <= shown;
   const o = open && S.find(s => s.t === open);
   if (o && o.c) { const el = document.getElementById('ch-' + o.t); if (el) chart(el, o.c, o.sig); }
+}
+function jumpTo(t) {
+  $('f-sig').value = ''; $('f-sec').value = ''; $('f-q').value = t;
+  setView('all'); open = t; render();
+  document.querySelector(`.row[data-t="${CSS.escape(t)}"]`)?.scrollIntoView({block: 'start'});
 }
 const setView = v => { view = v; shown = 50; open = null; for (const b of ['buy', 'sell', 'all']) $('v-' + b).setAttribute('aria-pressed', b === v); render(); };
 $('v-buy').onclick = () => setView('buy'); $('v-sell').onclick = () => setView('sell'); $('v-all').onclick = () => setView('all');
