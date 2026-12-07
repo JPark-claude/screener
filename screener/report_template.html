@@ -24,6 +24,13 @@ body{background:var(--bg);color:var(--ink);font:16px/1.55 "Archivo","Noto Sans K
 h1{font-size:clamp(30px,4.6vw,50px);line-height:1.08;letter-spacing:-.02em;font-weight:800;font-stretch:112%;margin:6px 0 12px;text-wrap:balance}
 h2{font-size:24px;line-height:1.15;font-weight:800;font-stretch:108%;margin:0 0 4px;letter-spacing:-.01em}
 .sub{color:var(--mut);font-size:15px;margin:0}
+.live{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:14px;color:var(--mut);margin-bottom:10px}
+.badge{font-weight:700;font-size:13px;padding:2px 8px;border-radius:3px;border:1.5px solid currentColor}
+.badge.on{color:var(--red)}
+.badge.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-right:6px;vertical-align:1px;animation:pulse 1.6s ease-in-out infinite}
+.badge.off{color:var(--mut)}
+@keyframes pulse{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.badge.on::before{animation:none}}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:4px 28px;margin-top:22px;border-top:2px solid var(--ink);padding-top:12px}
 .figs b{display:block;font-size:clamp(28px,3.6vw,40px);font-weight:800;font-stretch:115%;line-height:1.1}
@@ -92,6 +99,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
 </head>
 <body>
 <header class="band top"><div class="wrap">
+  <div class="live" id="live"></div>
   <p class="sub" id="meta">미국 증시 · 일봉 국면 스캔</p>
   <h1 id="title">결과를 불러오는 중입니다</h1>
   <p class="sub" id="lede"></p>
@@ -130,7 +138,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
   <h2>신호 설명</h2>
   <p class="sub">『시장이 알려주는 돈의 흐름에 올라타라』 1·2권의 국면 규칙을 숫자 조건으로 옮긴 것입니다. 점수는 신호 가중치의 합입니다.</p>
   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>신호</th><th>구분</th><th>점수</th><th>뜻</th></tr></thead><tbody id="legend"></tbody></table></div>
-  <p class="fine" style="margin-top:18px">책의 차트 판단을 숫자로 옮긴 근사치이므로 신호가 나온 종목은 반드시 차트로 다시 확인하세요. 투자 판단과 책임은 본인에게 있습니다. 시세: Yahoo Finance 수정주가.</p>
+  <p class="fine" style="margin-top:18px">책의 차트 판단을 숫자로 옮긴 근사치이므로 신호가 나온 종목은 반드시 차트로 다시 확인하세요. 투자 판단과 책임은 본인에게 있습니다. 시세: Yahoo Finance 수정주가. <a id="csv" href="latest.csv" hidden>전체 결과 CSV 받기</a></p>
 </div></section>
 
 <script type="application/json" id="data">__DATA__</script>
@@ -199,7 +207,19 @@ const nBuy = S.filter(s => s.sc > 0).length, nSell = S.filter(s => s.sc < 0).len
 const secs = {};
 for (const s of S) { const k = s.s || '-'; (secs[k] ||= {n: 0, b: 0, x: 0, sum: 0}); const o = secs[k]; o.n++; o.sum += s.sc; if (s.sc > 0) o.b++; if (s.sc < 0) o.x++; }
 const ranked = Object.entries(secs).filter(([k, o]) => k !== '-' && o.n >= 5).map(([k, o]) => [k, o.sum / o.n]).sort((a, b) => b[1] - a[1]);
-$('meta').textContent = `미국 증시 · ${D.date} 종가 기준 · 최근 ${D.lookback}거래일 신호`;
+const intraday = D.session === '장중';
+$('meta').textContent = `미국 증시 · ${D.date} ${intraday ? '장중 가격(미확정 봉 포함)' : '종가'} 기준 · 최근 ${D.lookback}거래일 신호`;
+if (D.generated) {
+  const g = new Date(D.generated);
+  const t = (tz, o = {}) => g.toLocaleString('ko-KR', {timeZone: tz, month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false, ...o});
+  const ago = () => { const m = Math.round((Date.now() - g) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 ${m % 60}분 전` : `${Math.floor(m / 1440)}일 전`; };
+  const paint = () => { $('live').innerHTML = `<span class="badge ${intraday ? 'on' : 'off'}">${intraday ? '장중' : '장 마감'}</span><span>마지막 업데이트 <b class="num">${esc(t('Asia/Seoul'))}</b> 한국 · <span class="num">${esc(t('America/New_York'))}</span> 뉴욕 · ${esc(ago())}</span><span>${intraday ? '장중 30분마다 갱신' : '다음 장이 열리면 다시 갱신'}</span>`; };
+  paint(); setInterval(paint, 60000);
+  /* 새 버전이 올라왔을 만한 때 페이지를 다시 읽는다 (보고 있을 때만, 차트를 열어 둔 동안은 미룸) */
+  const loaded = Date.now(), every = 10 * 60000;
+  const maybeReload = () => { if (document.visibilityState === 'visible' && !open && Date.now() - loaded > every && location.protocol.startsWith('http')) location.reload(); };
+  setInterval(maybeReload, 60000); document.addEventListener('visibilitychange', maybeReload);
+}
 const ga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };
 if (ranked.length >= 2) $('title').textContent = `${ga(ko(ranked[0][0]))} 가장 강하고, ${ga(ko(ranked.at(-1)[0]))} 가장 약합니다`;
 else $('title').textContent = `매수 신호 ${nBuy}종목, 매도 신호 ${nSell}종목`;
@@ -272,6 +292,7 @@ $('list').addEventListener('click', e => { const row = e.target.closest('.row');
 $('list').addEventListener('keydown', e => { const row = e.target.closest('.row'); if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(row); } });
 render();
 
+if (location.hostname.endsWith('github.io')) $('csv').hidden = false;
 /* 신호 설명 */
 $('legend').innerHTML = D.legend.map(l => `<tr><td><b>${esc(l.name)}</b></td><td class="${l.kind === '매수' ? 'buy' : (l.kind === '매도' || l.kind === '주의') ? 'sell' : ''}">${esc(l.kind)}</td><td class="w num">${sgn(l.w)}</td><td>${esc(l.note)}</td></tr>`).join('');
 }

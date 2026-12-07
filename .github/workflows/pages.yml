@@ -1,0 +1,60 @@
+# 스크리너를 주기적으로 돌려 GitHub Pages 홈페이지를 갱신한다.
+# - 미국 장중(평일 뉴욕 9:30~16:00) 30분마다, 장 마감 뒤 한 번 더
+# - Actions 탭에서 "Run workflow" 로 언제든 직접 돌릴 수 있다.
+# GitHub 예약 실행은 몇 분~수십 분 늦게 시작될 수 있다.
+name: 홈페이지 갱신
+
+on:
+  schedule:
+    # 시각은 UTC. 서머타임(3월~11월)에는 장이 13:30~20:00 UTC, 그 외에는 14:30~21:00 UTC.
+    # 두 경우를 모두 덮도록 13:30~21:00 UTC 동안 30분마다 돈다.
+    - cron: "0,30 13-20 * * 1-5"
+    - cron: "0 21 * * 1-5"
+    # 장 마감 확정 종가로 한 번 더 (겨울 기준 마감 30분 뒤)
+    - cron: "40 21 * * 1-5"
+  workflow_dispatch:
+  push:
+    branches: [claude/quirky-cray-cgdtsg]
+    paths: ["screener/**", ".github/workflows/pages.yml", "requirements.txt"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 스캔
+        run: python -m screener.scan --out results --show 5
+      - name: 페이지 준비
+        run: |
+          mkdir -p site
+          cp results/screen_*.html site/index.html
+          cp results/screen_*.csv site/latest.csv
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

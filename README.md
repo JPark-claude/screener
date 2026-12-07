@@ -42,6 +42,22 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 2. **업종**: 섹터 ETF(XLK, SMH, XLF, XLV 등 12개)를 같은 규칙으로 분석해 강한 순으로
 3. **종목**: 점수순 매수 후보와 매도·회피 목록, 그리고 섹터별 신호 분포(주도 업종 찾기)
 
+## 자동 갱신 홈페이지 (GitHub Pages)
+
+`.github/workflows/pages.yml`이 GitHub Actions에서 스캔을 돌려 결과 페이지를 GitHub Pages에 올립니다.
+
+- 언제: 평일 미국 장중 30분마다(서머타임 여부와 상관없이 장 시간을 덮도록 13:00~20:30 UTC),
+  장 마감 직후와 마감 40분 뒤 한 번 더. Actions 탭의 **Run workflow**로 언제든 직접 돌릴 수 있고,
+  `screener/` 코드를 고쳐 올려도 다시 만듭니다.
+- 장중에는 Yahoo의 오늘 봉(아직 확정되지 않은 가격)이 들어가므로, 페이지에 **장중** 표시와
+  마지막 업데이트 시각(한국·뉴욕)이 나옵니다. 신호는 종가가 확정되면 바뀔 수 있습니다.
+- 열어 둔 페이지는 10분이 지나면 스스로 다시 읽습니다(차트를 펼쳐 둔 동안은 미룸).
+- 시세를 절반 이상 못 받으면 실패로 끝나고 이전 페이지가 그대로 남습니다.
+- GitHub의 예약 실행은 몇 분에서 수십 분 늦게 시작될 수 있습니다.
+
+처음 한 번만 설정이 필요합니다: 저장소 **Settings → Pages → Build and deployment → Source**를
+**GitHub Actions**로 바꾸세요. 주소는 `https://<계정>.github.io/screener/`입니다.
+
 ## 이평선 이름 (1권)
 
 | 이평 | 이름 | 의미 |

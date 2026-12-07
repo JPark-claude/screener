@@ -15,7 +15,8 @@ from __future__ import annotations
 import argparse
 import io
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import pandas as pd
@@ -207,29 +208,47 @@ def fetch_prices(symbols: list[str], years: float, csv_dir: str | None) -> dict[
     except ImportError:
         sys.exit("yfinance 가 필요합니다: pip install -r requirements.txt")
     ymap = {yahoo_symbol(s): s for s in symbols}
-    tickers = list(ymap)
-    step = 200
-    for i in range(0, len(tickers), step):
-        chunk = tickers[i : i + step]
-        if len(tickers) > step:
-            print(f"    시세 받는 중 {i + len(chunk):,}/{len(tickers):,}", file=sys.stderr)
-        raw = yf.download(
-            chunk,
-            period=f"{int(years * 12)}mo",
-            auto_adjust=True,
-            group_by="ticker",
-            threads=True,
-            progress=False,
-        )
-        for t in chunk:
+
+    def grab(tickers: list[str]) -> None:
+        step = 200
+        for i in range(0, len(tickers), step):
+            chunk = tickers[i : i + step]
+            if len(tickers) > step:
+                print(f"    시세 받는 중 {i + len(chunk):,}/{len(tickers):,}", file=sys.stderr)
             try:
-                df = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
-            except KeyError:
+                raw = yf.download(
+                    chunk,
+                    period=f"{int(years * 12)}mo",
+                    auto_adjust=True,
+                    group_by="ticker",
+                    threads=True,
+                    progress=False,
+                )
+            except Exception as e:
+                print(f"    [실패] {e}", file=sys.stderr)
                 continue
-            df = _clean(df)
-            if df is not None:
-                out[ymap[t]] = df
+            for t in chunk:
+                try:
+                    df = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
+                except KeyError:
+                    continue
+                df = _clean(df)
+                if df is not None:
+                    out[ymap[t]] = df
+
+    grab(list(ymap))
+    missing = [t for t, s in ymap.items() if s not in out]
+    if out and 0 < len(missing) <= len(ymap) // 2 and len(missing) > 20:
+        grab(missing)  # 일시적인 실패가 많으면 한 번 더
     return out
+
+
+def market_session(last_bar: pd.Timestamp) -> str:
+    """마지막 봉이 오늘 장중의 미확정 봉인지 알려준다 (뉴욕 시간 기준)."""
+    ny = datetime.now(ZoneInfo("America/New_York"))
+    if last_bar.date() == ny.date() and ny.weekday() < 5 and (9, 30) <= (ny.hour, ny.minute) < (16, 0):
+        return "장중"
+    return "마감"
 
 
 # ---------------------------------------------------------------- 출력
@@ -275,6 +294,9 @@ def run(args) -> pd.DataFrame:
     uni = universe(args)
     print(f"\n■ 3. 종목 스캔: {len(uni):,}종목 (최근 {cfg.lookback}거래일 신호)")
     prices = fetch_prices(uni["Symbol"].tolist(), args.years, args.csv_dir)
+    if len(uni) and len(prices) < len(uni) * args.min_coverage:
+        # 시세를 대부분 못 받았으면 실패로 끝낸다 (자동 갱신이 망가진 페이지를 올리지 않도록)
+        sys.exit(f"시세를 받은 종목이 너무 적습니다: {len(prices):,}/{len(uni):,}")
     if len(prices) < len(uni):
         print(f"  시세를 받은 종목 {len(prices):,} / {len(uni):,} (상장 1년 미만·거래정지 등은 빠짐)")
     meta = uni.set_index("Symbol")
@@ -382,6 +404,8 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni) ->
     )
     data = {
         "date": base.index[-1].strftime("%Y-%m-%d"),
+        "generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "session": market_session(base.index[-1]) if not args.csv_dir else "마감",
         "lookback": cfg.lookback,
         "cal": [d.strftime("%Y-%m-%d") for d in cal],
         "universe": {"listed": listed, "scanned": n_uni, "with_signals": len(res), "note": note},
@@ -426,6 +450,7 @@ def main(argv=None):
     p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
     p.add_argument("--no-sectors", action="store_true", help="섹터 ETF 분석 생략")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
+    p.add_argument("--min-coverage", type=float, default=0.5, help="시세를 받은 비율이 이보다 낮으면 실패로 끝냄")
     p.add_argument("--no-html", action="store_true", help="웹페이지(HTML) 만들지 않기")
     p.add_argument("--chart-top", type=int, default=150, help="웹페이지에 차트를 넣을 점수 상위·하위 종목 수(각각)")
     p.add_argument("--show", type=int, default=30)
