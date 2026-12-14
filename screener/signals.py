@@ -20,6 +20,10 @@
   2060데드 매수 데드 전후 3거래일, 생명선을 올라타는 첫 양봉 → 1차 목표 세력선
   기준선        240일선 돌파(턴어라운드 확인), 기준선 상승각 탄생 / 하락각 전환
   볼린저200     상한밴드 돌파 = 상위각추월 시작, 하한밴드 이탈 = 하위각추월 시작
+  상한밴드 다지기 (저자 오픈챗 사례: 지니언스 26.09~11월)
+                2060 갭회전 중에 볼린저200 상한밴드를 세 번 이상 시험한다. 첫 헤딩은 무너지고,
+                두 번째·세 번째는 돌파 후 밴드 위에서 지지하며, 그동안 거래량은 소멸한다.
+                준비가 끝난 자리이고, 뉴스가 나오며 거래량이 터지는 날이 '다지기 후 분출'.
 """
 from __future__ import annotations
 
@@ -47,6 +51,14 @@ class Config:
     gap_max: float = 15.0  # 20-60 갭 최대(%)
     gap_cv: float = 0.35  # 갭 변동계수 상한(나란히 움직임)
     dead_window: int = 3  # 2060데드 전후 거래일
+    base_window: int = 90  # 상한밴드 다지기: 시험 횟수를 세는 기간(봉)
+    base_tests: int = 3  # 상한밴드 시험(헤딩·돌파) 최소 횟수
+    base_breaks: int = 2  # 그중 돌파 후 지지한 횟수
+    base_hold: int = 5  # '지지'로 볼 최소 봉수 (종가가 상한선 -3% 위)
+    base_dry: float = 0.6  # 지지 구간 평균 거래량 / 돌파 직후 최대 거래량 상한 (소멸)
+    burst_vol: float = 2.0  # 분출: 거래량이 20일 평균의 몇 배 이상
+    base_break_vol: float = 2.0  # 다지기: 돌파 직후 3봉 최대 거래량이 20일 평균의 몇 배 이상(메이저 유입)
+    base_need_fail: bool = True  # 다지기: 무너진 시험(첫 헤딩 실패 등)이 한 번은 있어야 함
     vol_mult: float = 1.5  # 거래량 증가 기준(20일 평균 대비)
     weights: dict = field(
         default_factory=lambda: {
@@ -60,6 +72,8 @@ class Config:
             "기준선 돌파": 2,
             "기준선 상승각 탄생": 2,
             "볼린저200 상한 돌파": 2,
+            "상한밴드 다지기": 2,  # 미국 2년 백테스트에서 뚜렷한 우위가 없어 가중치는 보통으로
+            "다지기 후 분출": 2,
             "거래량 증가": 1,
             "매수3국면": -1,
             "매수3국면 연속": -3,
@@ -109,6 +123,81 @@ def _gap_rotation(gap: pd.Series, s20: pd.Series, s60: pd.Series, cfg: Config, u
     in_band = ((g >= cfg.gap_min) & (g <= cfg.gap_max)).rolling(d).sum() == d
     cv = g.rolling(d).std() / g.rolling(d).mean()
     return same_dir & in_band & (cv <= cfg.gap_cv)
+
+
+def band_base(d: pd.DataFrame, cfg: Config) -> tuple[pd.Series, pd.Series]:
+    """상한밴드 다지기 / 다지기 후 분출.
+
+    종가가 상한선 이상이면 '밴드 위', 상한선 -3% 아래로 내려오면 '밴드 아래'로 본다(오락가락 방지).
+    밴드 아래에서 고가만 상한선 -1%까지 닿으면 '헤딩', 종가가 상한선을 넘으면 '돌파'.
+    """
+    c, o, h, v = (d[k].to_numpy(float) for k in ("Close", "Open", "High", "Volume"))
+    up = d["bb_upper"].to_numpy(float)
+    m20, m60 = d["ma20"].to_numpy(float), d["ma60"].to_numpy(float)
+    s20 = slope(d["ma20"], cfg.slope_n).to_numpy(float)
+    s60 = slope(d["ma60"], cfg.slope_n).to_numpy(float)
+    vma = d["vol_ma20"].to_numpy(float)
+    n = len(c)
+    base = np.zeros(n, bool)
+    burst = np.zeros(n, bool)
+    above = False
+    tests: list[dict] = []  # {"i": 시작, "kind": "head"|"break", "end": 끝난 봉(돌파가 무너진 봉), "last": 마지막 헤딩 봉}
+    last_base = -10**9
+    for i in range(n):
+        if np.isnan(up[i]):
+            continue
+        if not above:
+            if c[i] >= up[i]:
+                above = True
+                tests.append({"i": i, "kind": "break", "end": None})
+            elif h[i] >= up[i] * 0.99:
+                if tests and tests[-1]["kind"] == "head" and i - tests[-1]["last"] <= 3:
+                    tests[-1]["last"] = i
+                else:
+                    tests.append({"i": i, "kind": "head", "last": i})
+        elif c[i] < up[i] * 0.97:
+            above = False
+            tests[-1]["end"] = i
+
+        recent = [t for t in tests if i - t["i"] <= cfg.base_window]
+        held = []
+        for t in recent:
+            if t["kind"] != "break":
+                continue
+            stop = t["end"] if t["end"] is not None else i + 1
+            if stop - t["i"] >= cfg.base_hold:
+                hv = v[t["i"] + 3 : stop]
+                bv = v[t["i"] : t["i"] + 3].max()
+                strong = bv >= cfg.base_break_vol * vma[t["i"] - 1] if t["i"] > 0 else False
+                held.append(strong and len(hv) > 0 and hv.mean() <= cfg.base_dry * bv)
+        failed = any(t["kind"] == "head" or (t["end"] is not None and t["end"] - t["i"] < cfg.base_hold) for t in recent)
+        trend = m20[i] > m60[i] and s20[i] > 0 and s60[i] > 0
+        cur = tests[-1] if tests else None
+        ok = (
+            trend
+            and above
+            and len(recent) >= cfg.base_tests
+            and len(held) >= cfg.base_breaks
+            and all(held[-cfg.base_breaks :])  # 최근 돌파들이 모두 거래량 소멸 속에 지지
+            and (failed or not cfg.base_need_fail)
+            and cur is not None
+            and cur["kind"] == "break"
+            and i + 1 - cur["i"] >= cfg.base_hold
+        )
+        if ok and not base[i - 1]:
+            base[i] = True
+            last_base = i
+        elif ok:
+            base[i] = True  # 상태 유지 (이벤트는 아래에서 첫날만 남긴다)
+        # 분출: 다지기 완성 후 30봉 안에 20일 최고 종가를 넘는 장대 양봉 + 거래량 폭발
+        if 0 < i - last_base <= 30 and i >= 21:
+            if c[i] > o[i] and c[i] > c[i - 20 : i].max() and v[i] >= cfg.burst_vol * vma[i - 1]:
+                burst[i] = True
+    idx = d.index
+    b = pd.Series(base, idx)
+    first = b & ~b.shift(1, fill_value=False)
+    bu = pd.Series(burst, idx)
+    return first, bu & ~bu.shift(1, fill_value=False).rolling(10, min_periods=1).max().astype(bool)
 
 
 def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
@@ -200,6 +289,7 @@ def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
     ev["기준선 하락각 전환"] = (s240 < 0) & (s240.shift(1) >= 0)
     ev["볼린저200 상한 돌파"] = _cross_up(c, d["bb_upper"])
     ev["볼린저200 하한 이탈"] = _cross_down(c, d["bb_lower"])
+    ev["상한밴드 다지기"], ev["다지기 후 분출"] = band_base(d, cfg)
 
     any_entry = ev[["매수1국면", "매수2국면", "매수4국면 반등", "기준선 돌파", "2060데드 단기매수"]].any(axis=1)
     ev["거래량 증가"] = any_entry & (d["Volume"] >= d["vol_ma20"].shift(1) * cfg.vol_mult)
@@ -207,6 +297,8 @@ def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
 
 
 KIND = {
+    "상한밴드 다지기": BUY,
+    "다지기 후 분출": BUY,
     "매수1국면": BUY,
     "매수2국면": BUY,
     "매수2국면(힛트선 지지)": BUY,
@@ -232,6 +324,8 @@ KIND = {
 }
 
 NOTES = {
+    "상한밴드 다지기": "2060 갭회전 중 볼린저200 상한을 3번 시험, 돌파 후 지지 2번, 거래량 소멸 → 준비 완료",
+    "다지기 후 분출": "다지기 완성 뒤 거래량 2배 이상 장대양봉으로 20일 고점 돌파 → 게임 시작",
     "매수1국면": "새 시세의 시작. 확신 전 구간이라 관망·확인 위주",
     "매수2국면": "본격 상승각. 전고점 돌파 확률이 높은 강세 지속형",
     "매수2국면(힛트선 지지)": "세력선보다 위 14일선에서 지지 → 업종 내 최상위 강세",

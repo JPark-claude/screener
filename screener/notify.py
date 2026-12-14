@@ -30,6 +30,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 DEFAULT_SIGNALS = [
+    "상한밴드 다지기",
+    "다지기 후 분출",
     "매수2국면",  # 힛트선 지지 포함
     "속임형 하락 후 반등",
     "기준선 돌파",

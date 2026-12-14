@@ -132,3 +132,15 @@ def test_attach_holdings(monkeypatch):
     assert h["AAA"]["us"] and not h["CCO.TO"]["us"]
     assert "sc" not in h["CASH"]  # 현금성 자산은 점수 없음
     assert rows[0]["hscore"] is not None
+
+
+def test_band_base_genians_case():
+    """저자가 오픈챗에서 든 지니언스(263860) 사례: 26.11.04 다지기 완성, 11.12 분출."""
+    from pathlib import Path
+
+    df = pd.read_csv(Path(__file__).parent / "data" / "genians_263860.csv", parse_dates=["Date"], index_col="Date")
+    ev = compute_events(df)
+    base = [str(d.date()) for d in ev.index[ev["상한밴드 다지기"]]]
+    burst = [str(d.date()) for d in ev.index[ev["다지기 후 분출"]]]
+    assert base == ["2026-11-04"]
+    assert burst == ["2026-11-12"]
