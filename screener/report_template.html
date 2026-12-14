@@ -188,7 +188,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
   <h2>신호 설명</h2>
   <p class="sub">『시장이 알려주는 돈의 흐름에 올라타라』 1·2권의 국면 규칙을 숫자 조건으로 옮긴 것입니다. 점수는 신호 가중치의 합입니다.</p>
   <div class="scroll" style="margin-top:12px"><table><thead><tr><th>신호</th><th>구분</th><th>점수</th><th>뜻</th></tr></thead><tbody id="legend"></tbody></table></div>
-  <p class="fine" style="margin-top:18px">책의 차트 판단을 숫자로 옮긴 근사치이므로 신호가 나온 종목은 반드시 차트로 다시 확인하세요. 투자 판단과 책임은 본인에게 있습니다. 시세: Yahoo Finance 수정주가. <a id="csv" href="latest.csv" hidden>전체 결과 CSV 받기</a></p>
+  <p class="fine" style="margin-top:18px">책의 차트 판단을 숫자로 옮긴 근사치이므로 신호가 나온 종목은 반드시 차트로 다시 확인하세요. 투자 판단과 책임은 본인에게 있습니다. 시세: Yahoo Finance 수정주가. 차트: <a href="https://www.tradingview.com/" rel="noopener">TradingView</a> Lightweight Charts. <a id="csv" href="latest.csv" hidden>전체 결과 CSV 받기</a></p>
 </div></section>
 
 <script src="lightweight-charts.js"></script>
@@ -263,7 +263,7 @@ const SHORT = {'매수2국면(힛트선 지지)': '매수2·힛트', '매수4국
 const short = n => SHORT[n] || n.replace('국면', '');
 const KIND_OF = Object.fromEntries((D.legend || []).map(l => [l.name, l.kind]));
 const RANGES = [['3개월', 63], ['6개월', 126], ['1년', 252], ['3년', 756], ['전체', 0]];
-let rangePref = 126, markPref = {b: true, s: true};
+let rangePref = matchMedia('(max-width: 600px)').matches ? 63 : 126, markPref = {b: true, s: true};
 const colorOf = (host, v) => { const p = document.createElement('i'); p.style.color = `var(${v})`; host.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
 const alpha = (c, a) => c.replace(/^rgb\((.+)\)$/, `rgba($1,${a})`);
 const sma = (a, n) => { const o = new Array(a.length).fill(null); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
@@ -308,9 +308,9 @@ async function drawChart(box) {
   const LW = window.LightweightCharts;
   const chart = LW.createChart(cv, {
     autoSize: true,
-    layout: {background: {type: 'solid', color: 'transparent'}, textColor: C.mut, fontFamily: 'Archivo, "Noto Sans KR", sans-serif', fontSize: 12},
+    layout: {background: {type: 'solid', color: 'transparent'}, textColor: C.mut, attributionLogo: false, fontFamily: 'Archivo, "Noto Sans KR", sans-serif', fontSize: 12},
     grid: {vertLines: {visible: false}, horzLines: {color: C.line}},
-    rightPriceScale: {borderVisible: false, scaleMargins: {top: .06, bottom: .2}},
+    rightPriceScale: {borderVisible: false, scaleMargins: {top: .06, bottom: .16}},
     timeScale: {borderColor: C.line, rightOffset: 4, minBarSpacing: .5, fixLeftEdge: true,
       tickMarkFormatter: (s, k) => { const d = new Date(s * 1000); return k === 0 ? String(d.getUTCFullYear()) : k === 1 ? `${d.getUTCMonth() + 1}월` : `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; }},
     localization: {timeFormatter: ymd, priceFormatter: pfmt},
@@ -319,7 +319,7 @@ async function drawChart(box) {
   });
   LIVE.set(box, chart);
   const vol = chart.addHistogramSeries({priceScaleId: 'v', priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false});
-  chart.priceScale('v').applyOptions({scaleMargins: {top: .82, bottom: 0}});
+  chart.priceScale('v').applyOptions({scaleMargins: {top: .86, bottom: 0}});
   const line = (col, w, extra = {}) => chart.addLineSeries({color: col, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra});
   const [bu, bd] = bands(J.c);
   const pts = a => a.map((v, i) => v == null ? {time: T[i]} : {time: T[i], value: v});
@@ -330,18 +330,18 @@ async function drawChart(box) {
   line(C.c20, 1.5).setData(pts(sma(J.c, 20)));
   line(alpha(C.mut, .7), 1).setData(pts(sma(J.c, 5)));
   const cdl = chart.addCandlestickSeries({upColor: C.red, downColor: C.blue, borderVisible: false, wickUpColor: C.red, wickDownColor: C.blue, priceLineColor: C.mut});
-  cdl.setData(T.map((tm, i) => ({time: tm, open: J.o[i], high: J.h[i], low: J.l[i], close: J.c[i]})));
-  vol.setData(T.map((tm, i) => ({time: tm, value: J.v[i], color: alpha(J.c[i] >= J.o[i] ? C.red : C.blue, .3)})));
+  cdl.setData(T.map((tm, i) => ({time: tm, open: J.o[i], high: Math.max(J.h[i], J.o[i], J.c[i]), low: Math.min(J.l[i], J.o[i], J.c[i]), close: J.c[i]})));
+  vol.setData(T.map((tm, i) => ({time: tm, value: J.v[i], color: alpha(J.c[i] >= J.o[i] ? C.red : C.blue, .45)})));
   /* 봉이 좁으면(넓게 볼 때) 신호 이름은 감추고 화살표만. 이름은 마우스를 올리면 위에 나온다 */
-  let words = true;
+  let words = true, msize = .6;
   const byDay = {};
   for (const [i, nm] of J.e) (byDay[i] ||= []).push(nm);
   const setMarks = () => {
     const M = [];
     for (const [i, names] of Object.entries(byDay)) {
       const b = names.filter(x => KIND_OF[x] === '매수'), s = names.filter(x => KIND_OF[x] !== '매수');
-      if (markPref.b && b.length) M.push({time: T[i], position: 'belowBar', shape: 'arrowUp', color: C.red, text: words ? b.map(short).join(' ') : ''});
-      if (markPref.s && s.length) M.push({time: T[i], position: 'aboveBar', shape: 'arrowDown', color: KIND_OF[s[0]] === '매도' ? C.blue : C.mut, text: words ? s.map(short).join(' ') : ''});
+      if (markPref.b && b.length) M.push({time: T[i], position: 'belowBar', shape: 'arrowUp', color: C.red, size: msize, text: words ? b.map(short).join(' ') : ''});
+      if (markPref.s && s.length) M.push({time: T[i], position: 'aboveBar', shape: 'arrowDown', color: KIND_OF[s[0]] === '매도' ? C.blue : C.mut, size: msize, text: words ? s.map(short).join(' ') : ''});
     }
     cdl.setMarkers(M.sort((a, b) => a.time - b.time));
   };
@@ -349,8 +349,8 @@ async function drawChart(box) {
   const setRange = b => chart.timeScale().setVisibleLogicalRange(b ? {from: n - b, to: n + 3} : {from: 0, to: n + 3});
   setRange(rangePref);
   chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-    const w = chart.timeScale().options().barSpacing >= 11;
-    if (w !== words) { words = w; setMarks(); }
+    const sp = chart.timeScale().options().barSpacing, w = sp >= 11, z = sp >= 8 ? .8 : sp >= 4 ? .6 : .4;
+    if (w !== words || z !== msize) { words = w; msize = z; setMarks(); }
   });
   const idxOf = Object.fromEntries(T.map((tm, i) => [tm, i]));
   const show = i => {
