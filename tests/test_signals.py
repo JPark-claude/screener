@@ -102,6 +102,14 @@ def test_scan_csv_end_to_end(tmp_path):
     assert set(out["티커"]) == {"AAA", "BBB"}
     html = next((tmp_path / "out").glob("screen_*.html")).read_text(encoding="utf-8")
     assert "__DATA__" not in html and "AAA" in html and "NaN" not in html
+    # 목록에 있는 모든 종목에 차트 파일(전체 기간 일봉 + 과거 신호)이 있어야 한다
+    import json
+    out_dir = tmp_path / "out"
+    assert (out_dir / "lightweight-charts.js").exists()
+    for t in out["티커"]:
+        c = json.loads((out_dir / "c" / f"{t}.json").read_text(encoding="utf-8"))
+        assert len(c["c"]) == len(c["d"]) == len(c["o"]) == len(c["v"]) > 240
+        assert all(0 <= i < len(c["c"]) for i, _ in c["e"])
 
 
 def test_us_listings_common_stock_only(monkeypatch):

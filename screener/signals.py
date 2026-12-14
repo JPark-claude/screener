@@ -373,6 +373,10 @@ def trend_state(d: pd.DataFrame) -> str:
     return f"{state} / 20-60 {arr}"
 
 
+# 차트에 과거 신호로 찍는 것 (상태성 신호·거래량은 제외)
+HISTORY_SIGNALS = {n for n, k in KIND.items() if k in (BUY, SELL, WARN)} - {"2060데드 임박"} | {"2060 갭회전 상승"}
+
+
 def analyze(df: pd.DataFrame, cfg: Config | None = None) -> dict:
     """한 종목을 분석해 최근 신호, 점수, 상태를 돌려준다."""
     cfg = cfg or Config()
@@ -393,6 +397,17 @@ def analyze(df: pd.DataFrame, cfg: Config | None = None) -> dict:
         sigs = [s for s in sigs if s.name != "매수3국면"]
     score = sum(cfg.weights.get(s.name, 0) for s in sigs)
     last = d.iloc[-1]
+    # 차트 표시용 과거 신호: 신호가 '새로 켜진 날'만 (연속된 날은 첫날만)
+    keep = [c for c in ev.columns if c in HISTORY_SIGNALS]
+    on = ev[keep] & ~ev[keep].shift(1, fill_value=False)
+    history = []
+    for i in np.flatnonzero(on.to_numpy().any(axis=1)):
+        names = [c for c, v in zip(keep, on.iloc[i].to_numpy()) if v]
+        if "매수2국면(힛트선 지지)" in names and "매수2국면" in names:
+            names.remove("매수2국면")
+        if "매수3국면 연속" in names and "매수3국면" in names:
+            names.remove("매수3국면")
+        history += [(int(i), n) for n in names]
     return {
         "date": d.index[-1],
         "close": float(last["Close"]),
@@ -402,4 +417,5 @@ def analyze(df: pd.DataFrame, cfg: Config | None = None) -> dict:
         "target_ma20": float(last["ma20"]) if not np.isnan(last["ma20"]) else None,
         "bb_upper": float(last["bb_upper"]) if not np.isnan(last["bb_upper"]) else None,
         "bb_lower": float(last["bb_lower"]) if not np.isnan(last["bb_lower"]) else None,
+        "history": history,
     }

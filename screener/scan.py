@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import io
 import sys
+import time
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -104,7 +105,12 @@ def fetch_holdings(symbols: list[str]) -> dict[str, list]:
             return sym, []
 
     with ThreadPoolExecutor(max_workers=8) as ex:
-        return dict(ex.map(one, symbols))
+        got = dict(ex.map(one, symbols))
+    # Yahoo가 가끔 일시적으로 거절한다(Invalid Crumb 등). 빈 것만 천천히 한 번 더
+    for sym in [s for s, v in got.items() if not v]:
+        time.sleep(0.5)
+        got[sym] = one(sym)[1]
+    return got
 
 
 def attach_holdings(theme_rows: list[dict], prices: dict, cfg, args) -> None:
@@ -130,11 +136,14 @@ def attach_holdings(theme_rows: list[dict], prices: dict, cfg, args) -> None:
             if df is None:  # 현금성 자산·받지 못한 종목은 이름과 비중만
                 out.append({"t": sym, "n": name, "w": round(w * 100, 1)})
                 continue
+            shown = retry.get(sym, sym) if sym in retry else sym
             if sym not in cache:
                 r = analyze(df, cfg)
+                charts = getattr(args, "_charts", None)
+                if charts is not None and shown not in charts:
+                    charts[shown] = (df, r["history"])
                 cache[sym] = {"sc": int(r["score"]), "st": r["state"], "sig": report.sig_list(r["signals"]),
                               "p": report._r(r["close"]), "r20": ret_pct(df, 20)}
-            shown = retry.get(sym, sym) if sym in retry else sym
             us = "." not in sym and not sym[:1].isdigit()  # 미국 상장(달러) 여부
             out.append({"t": shown, "n": name, "w": round(w * 100, 1), "us": us, **cache[sym]})
         x["holdings"] = out
@@ -350,9 +359,11 @@ def run(args) -> pd.DataFrame:
     print("■ 1. 지수 먼저 (추세는 모든 것에 우선한다)")
     idx = fetch_prices(list(INDEXES), args.years, args.csv_dir)
     idx_res = {}
+    charts = args._charts = {}  # 페이지 차트용 {티커: (일봉, 과거 신호)}
     for sym, name in INDEXES.items():
         if sym in idx:
             idx_res[sym] = analyze(idx[sym], cfg)
+            charts[sym] = (idx[sym], idx_res[sym]["history"])
             print(_summary_line(f"{name} ({sym})", idx_res[sym]))
 
     sector_score: dict[str, int] = {}
@@ -364,6 +375,7 @@ def run(args) -> pd.DataFrame:
         for sym, sec in SECTOR_ETFS.items():
             if sym in etf:
                 r = analyze(etf[sym], cfg)
+                charts[sym] = (etf[sym], r["history"])
                 rows.append((r["score"], sym, sec, r))
                 sector_score[sec] = r["score"]
         etf_rows = rows
@@ -374,6 +386,8 @@ def run(args) -> pd.DataFrame:
     if not args.no_themes:
         print("\n■ 2-2. 세부 섹터·테마 ETF - 강한 순 / 약한 순")
         theme_rows = scan_themes(args, cfg)
+        for x in theme_rows:
+            charts[x["etf"]] = (x["df"], x["r"]["history"])
         ordered = sorted(theme_rows, key=lambda x: -x["r"]["score"])
         for label, part in (("강한 테마", ordered[:8]), ("약한 테마", ordered[::-1][:8])):
             print(f"  [{label}]")
@@ -416,6 +430,7 @@ def run(args) -> pd.DataFrame:
                 "거래대금($M)": round(dollar_vol, 1),
                 "_names": [s.name for s in r["signals"]],
                 "_sigs": r["signals"],
+                "_hist": r["history"],
             }
         )
     res = pd.DataFrame(rows)
@@ -429,6 +444,8 @@ def run(args) -> pd.DataFrame:
         res = res[res["_names"].str.len() > 0]
     res = res.sort_values(["점수", "섹터점수"], ascending=False).drop(columns="_names")
     sigs = res.pop("_sigs")
+    for t, h in zip(res["티커"], res.pop("_hist")):
+        charts[t] = (prices[t], h)
 
     pd.set_option("display.unicode.east_asian_width", True)
     pd.set_option("display.width", 250)
@@ -465,13 +482,11 @@ def run(args) -> pd.DataFrame:
 
 
 def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, theme_rows=()) -> Path:
-    """결과를 한 장짜리 HTML로 저장한다. 차트용 종가는 점수 상위·하위 종목만 넣는다."""
+    """결과를 HTML로 저장한다. 종목별 일봉 차트는 c/<티커>.json 으로 따로 써서, 열 때만 불러온다."""
     base = idx.get("^GSPC")
     if base is None:
         base = max(list(prices.values()) + list(idx.values()), key=len)
     cal = base.index[-report.CHART_DAYS :]
-    ranked = res.sort_values("점수")
-    chart_set = set(ranked.head(args.chart_top)["티커"]) | set(ranked.tail(args.chart_top)["티커"])
     stocks = []
     for (_, row), sg in zip(res.iterrows(), sigs):
         t = row["티커"]
@@ -488,8 +503,6 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
             "bbu": row["볼린저200상단"],
             "dv": row["거래대금($M)"],
         }
-        if t in chart_set:
-            d["c"] = report.closes_on(prices[t], cal)
         stocks.append(d)
     listed = getattr(args, "_listed", None)
     note = (
@@ -526,7 +539,6 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
                 "group": x["group"], "etf": x["etf"], "name": x["name"], "sc": int(x["r"]["score"]),
                 "state": x["r"]["state"], "sig": report.sig_list(x["r"]["signals"]),
                 "p": x["r"]["close"], "r20": x["r20"], "r60": x["r60"], "n": len(x["df"]),
-                "c": report.closes_on(x["df"], cal),
                 "h": x.get("holdings", []),
                 "hs": x.get("hscore"),
             }
@@ -535,7 +547,15 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         "stocks": stocks,
         "legend": report.legend(cfg),
     }
+    charts = getattr(args, "_charts", {})
+    cdir = Path(args.out) / "c"
+    if cdir.is_dir():  # 지난 실행의 차트 파일 정리 (이 폴더는 스캐너가 만든 것)
+        for f in cdir.glob("*.json"):
+            f.unlink()
+    n = report.write_charts(charts, cdir)
+    print(f"차트 파일 {n:,}개 저장: {cdir}")
     out = Path(args.out) / f"screen_{date.today():%Y%m%d}.html"
+    report.copy_static(Path(args.out))
     report.write_json(data, Path(args.out) / "latest.json")  # 텔레그램 알림 등에서 읽는다
     return report.write_html(data, out)
 
@@ -552,7 +572,7 @@ def main(argv=None):
     p.add_argument("--codes", nargs="+", help="티커 직접 지정 (예: AAPL NVDA)")
     p.add_argument("--only", nargs="+", help="신호 이름에 이 문자열이 든 종목만 (예: 매수2국면 갭회전 기준선)")
     p.add_argument("--lookback", type=int, default=3, help="최근 N거래일 신호")
-    p.add_argument("--years", type=float, default=3, help="불러올 기간(년). 240·480일선 때문에 2년 이상 권장")
+    p.add_argument("--years", type=float, default=5, help="불러올 기간(년). 차트에서 볼 수 있는 과거 기간이기도 함")
     p.add_argument("--min-price", type=float, default=5.0, help="최소 주가($). 0이면 제한 없음")
     p.add_argument("--min-dollar-vol", type=float, default=10.0, help="최소 20일 평균 거래대금($M). 0이면 제한 없음")
     p.add_argument("--min-mcap", type=float, default=0, help="최소 시가총액($M). 0이면 제한 없음")
@@ -563,7 +583,6 @@ def main(argv=None):
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
     p.add_argument("--min-coverage", type=float, default=0.5, help="시세를 받은 비율이 이보다 낮으면 실패로 끝냄")
     p.add_argument("--no-html", action="store_true", help="웹페이지(HTML) 만들지 않기")
-    p.add_argument("--chart-top", type=int, default=150, help="웹페이지에 차트를 넣을 점수 상위·하위 종목 수(각각)")
     p.add_argument("--show", type=int, default=30)
     p.add_argument("--out", default="results")
     run(p.parse_args(argv))
