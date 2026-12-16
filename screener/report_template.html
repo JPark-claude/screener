@@ -120,8 +120,12 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
 .cbox{margin-top:4px}
 .cbar{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:center}
 .seg.sm{border-width:1.5px}.seg.sm button{font-size:14px;min-height:36px;padding:0 10px}
-.ctip{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;color:var(--mut);min-height:2.6em;margin-top:8px;align-content:flex-start}
-.ctip b{color:var(--ink)}.ctip b.buy{color:var(--red)}.ctip b.sell{color:var(--blue)}.ctip .ev{flex-basis:100%}
+/* 커서를 움직여도 높이가 변하지 않도록 줄 수를 고정 (높이가 바뀌면 아래 차트가 들썩인다) */
+.ctip{display:grid;grid-template-rows:repeat(2,1.5em);font-size:13px;line-height:1.5em;color:var(--mut);margin-top:8px;font-variant-numeric:tabular-nums;overflow:hidden}
+.ctip>div{display:flex;gap:0 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctip .ev{display:block;overflow:hidden;text-overflow:ellipsis}
+.ctip b{color:var(--ink)}.ctip b.buy{color:var(--red)}.ctip b.sell{color:var(--blue)}
+@media(max-width:600px){.ctip{grid-template-rows:repeat(3,1.5em)}.ctip>div.ohlc{display:grid;grid-template-columns:repeat(3,max-content);gap:0 12px;grid-row:span 2}}
 .cv{position:relative;height:440px;touch-action:pan-y}
 .cv .empty{padding:40px 0}
 .key i.cdl{width:8px;height:12px;background:linear-gradient(90deg,var(--red) 50%,var(--blue) 50%)}
@@ -372,7 +376,7 @@ async function drawChartInner(box) {
     if (i == null || i < 0) i = n - 1;
     const pc = i > 0 ? J.c[i - 1] : null, ch = pc ? (J.c[i] / pc - 1) * 100 : null;
     const ev = (byDay[i] || []).map(x => `<b class="${KIND_OF[x] === '매수' ? 'buy' : KIND_OF[x] === '매도' ? 'sell' : ''}">${esc(x)}</b>`).join(' · ');
-    tip.innerHTML = `<span>${ymd(T[i])}</span><span>시 ${pfmt(J.o[i])}</span><span>고 ${pfmt(J.h[i])}</span><span>저 ${pfmt(J.l[i])}</span><span>종 <b class="${cls(ch ?? 0)}">${pfmt(J.c[i])}${ch != null ? ` (${ch > 0 ? '+' : ''}${ch.toFixed(2)}%)` : ''}</b></span><span>거래량 ${vfmt(J.v[i])}</span>${ev ? `<span class="ev">${ev}</span>` : ''}`;
+    tip.innerHTML = `<div class="ohlc"><span>${ymd(T[i])}</span><span>시 ${pfmt(J.o[i])}</span><span>고 ${pfmt(J.h[i])}</span><span>저 ${pfmt(J.l[i])}</span><span>종 <b class="${cls(ch ?? 0)}">${pfmt(J.c[i])}${ch != null ? ` (${ch > 0 ? '+' : ''}${ch.toFixed(2)}%)` : ''}</b></span><span>거래량 ${vfmt(J.v[i])}</span></div><div><span class="ev">${ev || '&nbsp;'}</span></div>`;
   };
   show();
   chart.subscribeCrosshairMove(p => show(p && p.time != null ? idxOf[p.time] : null));
