@@ -22,7 +22,8 @@ def chart_payload(df: pd.DataFrame, history=()) -> dict:
     """종목 하나의 일봉 전체 + 과거 신호. 크기를 줄이려고 날짜는 전날과의 차이(일)로 넣는다."""
     when = [(df.index[i], n) for i, n in history if i < len(df)]
     df = df.dropna(subset=["Open", "High", "Low", "Close"])
-    days = (df.index.normalize().asi8 // 86_400_000_000_000).tolist()
+    # 1970-01-01부터 며칠째인지 (pandas 버전마다 날짜 내부 단위(ns·s 등)가 달라 asi8을 쓰지 않는다)
+    days = [int(x) for x in (df.index.tz_localize(None).normalize() - pd.Timestamp("1970-01-01")).days] if df.index.tz is not None else [int(x) for x in (df.index.normalize() - pd.Timestamp("1970-01-01")).days]
     dd = [days[0]] + [b - a for a, b in zip(days, days[1:])] if days else []
     pos = {k: j for j, k in enumerate(df.index)}
     history = [(pos[k], n) for k, n in when if k in pos]

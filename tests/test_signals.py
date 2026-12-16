@@ -110,6 +110,20 @@ def test_scan_csv_end_to_end(tmp_path):
         c = json.loads((out_dir / "c" / f"{t}.json").read_text(encoding="utf-8"))
         assert len(c["c"]) == len(c["d"]) == len(c["o"]) == len(c["v"]) > 240
         assert all(0 <= i < len(c["c"]) for i, _ in c["e"])
+        assert c["d"][0] > 10_000 and all(x >= 1 for x in c["d"][1:])  # 날짜가 1970년으로 뭉치지 않게
+
+
+def test_chart_dates_any_datetime_unit():
+    """pandas 3은 날짜를 초 단위로 담기도 한다. 어느 단위든 같은 날짜가 나와야 한다."""
+    from screener import report
+
+    df = make_df(wave(30, 100, 0.001), vol=10**6)
+    want = report.chart_payload(df)["d"]
+    for unit in ("s", "ms", "us", "ns"):
+        d2 = df.copy()
+        d2.index = d2.index.as_unit(unit)
+        assert report.chart_payload(d2)["d"] == want
+    assert want[0] == (df.index[0] - pd.Timestamp("1970-01-01")).days
 
 
 def test_us_listings_common_stock_only(monkeypatch):
