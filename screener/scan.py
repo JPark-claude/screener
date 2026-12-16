@@ -28,7 +28,7 @@ from .signals import BUY, SELL, WARN, INFO, Config, analyze
 INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000"}
 SECTOR_ETFS = {
     "XLK": "Information Technology",
-    "SMH": "반도체",
+    "SOXX": "반도체",
     "XLC": "Communication Services",
     "XLY": "Consumer Discretionary",
     "XLF": "Financials",
@@ -168,6 +168,16 @@ def _fetch_exchange(ex: str) -> pd.DataFrame:
     return pd.DataFrame(js["data"]["rows"])
 
 
+SEMI = "반도체"
+
+
+def gics_sectors() -> pd.Series:
+    """S&P 500 종목의 업종 (반도체 하위업종은 정보기술에서 떼어 '반도체'로)."""
+    sp = pd.read_csv(DATA_DIR / "sp500.csv")
+    semi = sp.get("SubIndustry", pd.Series("", index=sp.index)).fillna("").str.contains("Semiconductor")
+    return sp.assign(Sector=sp["Sector"].where(~semi, SEMI)).set_index("Symbol")["Sector"]
+
+
 def load_us_listings(exchanges: list[str]) -> pd.DataFrame:
     """미국 상장 보통주 전체. 컬럼: Symbol, Name, Sector, Exchange, Price, DollarVol($M), MarketCap($M)."""
     frames = []
@@ -185,6 +195,8 @@ def load_us_listings(exchanges: list[str]) -> pd.DataFrame:
     num = lambda c: pd.to_numeric(d.get(c, pd.Series(index=d.index, dtype=str)).astype(str).str.replace(r"[$,]", "", regex=True), errors="coerce")
     price, vol, mcap = num("lastsale"), num("volume"), num("marketCap")
     sector = d["sector"].fillna("").map(lambda x: SECTOR_ALIAS.get(x, x))
+    industry = d.get("industry", pd.Series("", index=d.index)).fillna("").astype(str).str.strip()
+    sector = sector.where(industry != "Semiconductors", SEMI)  # 나스닥 분류의 반도체 업종
     out = pd.DataFrame(
         {
             "Symbol": d["symbol"].str.strip(),
@@ -197,8 +209,7 @@ def load_us_listings(exchanges: list[str]) -> pd.DataFrame:
         }
     ).drop_duplicates("Symbol")
     # S&P 500 종목은 GICS 섹터로 덮어쓴다 (나스닥 분류와 다른 경우가 있음, 예: COST)
-    gics = pd.read_csv(DATA_DIR / "sp500.csv").set_index("Symbol")["Sector"]
-    out["Sector"] = out["Symbol"].map(gics).fillna(out["Sector"])
+    out["Sector"] = out["Symbol"].map(gics_sectors()).fillna(out["Sector"])
     return out
 
 
@@ -207,14 +218,16 @@ def load_sp500() -> pd.DataFrame:
         import requests
 
         txt = requests.get(SP500_URL, headers=UA, timeout=20).text
-        d = pd.read_csv(io.StringIO(txt))[["Symbol", "Security", "GICS Sector"]]
-        d.columns = ["Symbol", "Name", "Sector"]
+        d = pd.read_csv(io.StringIO(txt))[["Symbol", "Security", "GICS Sector", "GICS Sub-Industry"]]
+        d.columns = ["Symbol", "Name", "Sector", "SubIndustry"]
         if len(d) > 400:
-            return d
+            semi = d["SubIndustry"].fillna("").str.contains("Semiconductor")
+            return d.assign(Sector=d["Sector"].where(~semi, SEMI))[["Symbol", "Name", "Sector"]]
     except Exception:
         pass
     print("  (S&P 500 목록을 받지 못해 내장된 목록을 씁니다)", file=sys.stderr)
-    return pd.read_csv(DATA_DIR / "sp500.csv")
+    sp = pd.read_csv(DATA_DIR / "sp500.csv")
+    return sp.assign(Sector=sp["Symbol"].map(gics_sectors()))[["Symbol", "Name", "Sector"]]
 
 
 def load_nasdaq100() -> pd.DataFrame:
@@ -241,6 +254,7 @@ def universe(args) -> pd.DataFrame:
     if args.codes:
         uni = pd.DataFrame({"Symbol": [c.upper() for c in args.codes]})
         sp = pd.read_csv(DATA_DIR / "sp500.csv")
+        sp = sp.assign(Sector=sp["Symbol"].map(gics_sectors()))[["Symbol", "Name", "Sector"]]
         return uni.merge(sp, on="Symbol", how="left").fillna({"Name": uni["Symbol"], "Sector": "-"})
     if args.csv_dir:
         skip = set(INDEXES) | set(SECTOR_ETFS) | set(load_themes(args.theme_file)["티커"])
