@@ -516,11 +516,19 @@ $('tgrid').addEventListener('keydown', e => {
 renderThemes();
 
 /* 3. 종목 목록 */
-const sigCount = {};
-for (const s of S) for (const [n] of s.sig) sigCount[n] = (sigCount[n] || 0) + 1;
-$('f-sig').innerHTML = `<option value="">모든 신호</option>` + D.legend.filter(l => sigCount[l.name]).map(l => `<option value="${esc(l.name)}">${esc(l.name)} (${sigCount[l.name]})</option>`).join('');
+/* 신호 목록은 보기에 맞춰: 매수 후보 → 매수 신호만, 매도·회피 → 매도·주의 신호만, 전체 → 모두 */
+const VIEW_KINDS = {buy: ['매수'], sell: ['매도', '주의'], all: null};
+const fillSig = () => {
+  const kinds = VIEW_KINDS[view], prev = $('f-sig').value, cnt = {};
+  for (const s of S) if (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0)) for (const [n, k] of s.sig) if (!kinds || kinds.includes(k)) cnt[n] = (cnt[n] || 0) + 1;
+  const opts = D.legend.filter(l => cnt[l.name]);
+  const label = view === 'buy' ? '모든 매수 신호' : view === 'sell' ? '모든 매도·주의 신호' : '모든 신호';
+  $('f-sig').innerHTML = `<option value="">${label}</option>` + opts.map(l => `<option value="${esc(l.name)}">${esc(l.name)} (${cnt[l.name]})</option>`).join('');
+  $('f-sig').value = opts.some(l => l.name === prev) ? prev : '';
+};
 $('f-sec').innerHTML = `<option value="">모든 섹터</option>` + Object.keys(secs).sort((a, b) => ko(a).localeCompare(ko(b), 'ko')).map(k => `<option value="${esc(k)}">${esc(ko(k))} (${secs[k].n})</option>`).join('');
 let view = 'buy', shown = 50, open = null;
+fillSig();
 const filtered = () => {
   const sig = $('f-sig').value, sec = $('f-sec').value, q = $('f-q').value.trim().toLowerCase();
   let r = S.filter(s => (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0)) && (!sig || s.sig.some(x => x[0] === sig)) && (!sec || (s.s || '-') === sec) && (!q || s.t.toLowerCase().includes(q) || (s.n || '').toLowerCase().includes(q)));
@@ -549,7 +557,7 @@ function jumpTo(t) {
   setView('all'); open = t; render();
   document.querySelector(`.row[data-t="${CSS.escape(t)}"]`)?.scrollIntoView({block: 'start'});
 }
-const setView = v => { view = v; shown = 50; open = null; for (const b of ['buy', 'sell', 'all']) $('v-' + b).setAttribute('aria-pressed', b === v); render(); };
+const setView = v => { view = v; shown = 50; open = null; for (const b of ['buy', 'sell', 'all']) $('v-' + b).setAttribute('aria-pressed', b === v); fillSig(); render(); };
 $('v-buy').onclick = () => setView('buy'); $('v-sell').onclick = () => setView('sell'); $('v-all').onclick = () => setView('all');
 for (const id of ['f-sig', 'f-sec']) $(id).onchange = () => { shown = 50; open = null; render(); };
 $('f-q').oninput = () => { shown = 50; open = null; render(); };
