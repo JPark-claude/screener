@@ -27,6 +27,8 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 - 기본 거름: 주가 $5 이상, 20일 평균 거래대금 $10M 이상(약 2,800종목). 목록의 최근 가격·거래대금으로
   먼저 거른 뒤 시세를 받으므로, 거름을 끄면(`0`) 받는 종목이 늘어 시간이 더 걸립니다.
 - 섹터: S&P 500 종목은 GICS 섹터, 나머지는 나스닥 분류를 GICS 이름에 맞춰 씁니다.
+  반도체는 SOXX(NYSE 반도체 지수) 기준에 맞춰 칩 설계·제조·장비·소재만 묶고(ASML·ENTG 등 장비주 포함),
+  태양광(FSLR, ENPH, NXT 등)은 따로 '태양광'(TAN 기준)으로 묶습니다. 목록은 `screener/scan.py`의 `SOLAR_TICKERS`·`SEMI_EXTRA`·`NOT_SEMI`.
 - S&P 500 목록은 GitHub 공개 목록(내장 `screener/data/sp500.csv`), 나스닥 100은 위키백과에서 받습니다.
 - 결과는 화면에 출력되고, `results/` 폴더에 두 가지로 저장됩니다.
   - `screen_YYYYMMDD.html`: **웹페이지.** 지수 → 업종 보드 → 종목 목록 순서이고, 매수/매도/전체 보기,
@@ -44,7 +46,7 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 책의 원칙("추세는 모든 것에 우선한다", 지수 → 업종 → 종목)에 따라 다음 순서로 보여줍니다.
 
 1. **지수**: S&P 500, 나스닥 종합, 러셀 2000의 위치와 신호
-2. **업종**: 섹터 ETF(XLK, SOXX(반도체), XLF, XLV 등 12개)를 같은 규칙으로 분석해 강한 순으로
+2. **업종**: 섹터 ETF(XLK, SOXX(반도체), TAN(태양광), XLF, XLV 등 13개)를 같은 규칙으로 분석해 강한 순으로
    - **세부 섹터·테마 ETF** 58개(DRAM 메모리, SOXX 반도체, BUG·CIBR 사이버보안, NLR 원자력, URA 우라늄,
      GRID 전력망, GDX 금광, KRE 지역은행, XBI 바이오, ITA 방산, UFO 우주 등)를 10개 그룹으로 묶어 같은 규칙으로 분석.
      테마를 누르면 **상위 10개 구성종목**(Yahoo 제공, 비중 포함)과 각 종목의 위치·신호·점수, 비중 가중 점수가 나옵니다.

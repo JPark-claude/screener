@@ -202,7 +202,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
 const D = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KO = {'Information Technology':'정보기술','Financials':'금융','Health Care':'헬스케어','Consumer Discretionary':'임의소비재','Consumer Staples':'필수소비재','Industrials':'산업재','Energy':'에너지','Materials':'소재','Utilities':'유틸리티','Real Estate':'부동산','Communication Services':'커뮤니케이션','반도체':'반도체','-':'기타'};
+const KO = {'Information Technology':'정보기술','Financials':'금융','Health Care':'헬스케어','Consumer Discretionary':'임의소비재','Consumer Staples':'필수소비재','Industrials':'산업재','Energy':'에너지','Materials':'소재','Utilities':'유틸리티','Real Estate':'부동산','Communication Services':'커뮤니케이션','반도체':'반도체','태양광':'태양광','-':'기타'};
 const ko = s => KO[s] || s;
 const fmt = (v, d = 2) => v == null ? '–' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
 const sgn = v => (v > 0 ? '+' : '') + v;

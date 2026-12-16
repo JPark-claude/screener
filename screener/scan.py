@@ -29,6 +29,7 @@ INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000
 SECTOR_ETFS = {
     "XLK": "Information Technology",
     "SOXX": "반도체",
+    "TAN": "태양광",
     "XLC": "Communication Services",
     "XLY": "Consumer Discretionary",
     "XLF": "Financials",
@@ -168,7 +169,25 @@ def _fetch_exchange(ex: str) -> pd.DataFrame:
     return pd.DataFrame(js["data"]["rows"])
 
 
-SEMI = "반도체"
+SEMI, SOLAR = "반도체", "태양광"
+# 반도체는 SOXX(NYSE 반도체 지수) 구성에 맞춘다: 칩 설계·제조·장비·소재. 태양광은 따로 묶는다.
+SOLAR_TICKERS = {"FSLR", "ENPH", "SEDG", "NXT", "ARRY", "SHLS", "CSIQ", "JKS", "DQ", "SPWR", "TYGO", "FTCI",
+                 "ASTI", "TE", "MAXN", "RUN", "NOVA", "SOL", "ZEUS", "SNSC"}
+SOLAR_NAME = r"\bsolar|sunpower|sunrun|daqo|jinko"
+SEMI_EXTRA = {"ASML", "ENTG", "ONTO", "MKSI", "CAMT", "NVMI", "ACMR", "AEHR", "COHU", "VECO", "ACLS"}  # 다른 업종으로 분류된 반도체 장비·소재
+NOT_SEMI = {"OSIS", "VIAV", "IPGP", "LASR", "LPTH", "SPCB", "SSM"}  # 나스닥 분류상 반도체지만 실제로는 장비·레이저 등
+
+
+def refine_sectors(sym: pd.Series, name: pd.Series, sector: pd.Series) -> pd.Series:
+    """반도체를 SOXX 기준으로 다듬고 태양광을 떼어 낸다."""
+    sym = sym.astype(str)
+    solar = sym.isin(SOLAR_TICKERS) | (
+        sector.isin([SEMI, "Information Technology", "Utilities", "Industrials"])
+        & name.fillna("").str.contains(SOLAR_NAME, case=False, regex=True)
+    )
+    out = sector.where(~sym.isin(SEMI_EXTRA), SEMI)
+    out = out.where(~(sym.isin(NOT_SEMI) & (out == SEMI)), "Information Technology")
+    return out.where(~solar, SOLAR)
 
 
 def gics_sectors() -> pd.Series:
@@ -210,6 +229,7 @@ def load_us_listings(exchanges: list[str]) -> pd.DataFrame:
     ).drop_duplicates("Symbol")
     # S&P 500 종목은 GICS 섹터로 덮어쓴다 (나스닥 분류와 다른 경우가 있음, 예: COST)
     out["Sector"] = out["Symbol"].map(gics_sectors()).fillna(out["Sector"])
+    out["Sector"] = refine_sectors(out["Symbol"], out["Name"], out["Sector"])
     return out
 
 
@@ -222,12 +242,14 @@ def load_sp500() -> pd.DataFrame:
         d.columns = ["Symbol", "Name", "Sector", "SubIndustry"]
         if len(d) > 400:
             semi = d["SubIndustry"].fillna("").str.contains("Semiconductor")
-            return d.assign(Sector=d["Sector"].where(~semi, SEMI))[["Symbol", "Name", "Sector"]]
+            d = d.assign(Sector=d["Sector"].where(~semi, SEMI))
+            return d.assign(Sector=refine_sectors(d["Symbol"], d["Name"], d["Sector"]))[["Symbol", "Name", "Sector"]]
     except Exception:
         pass
     print("  (S&P 500 목록을 받지 못해 내장된 목록을 씁니다)", file=sys.stderr)
     sp = pd.read_csv(DATA_DIR / "sp500.csv")
-    return sp.assign(Sector=sp["Symbol"].map(gics_sectors()))[["Symbol", "Name", "Sector"]]
+    sp = sp.assign(Sector=sp["Symbol"].map(gics_sectors()))
+    return sp.assign(Sector=refine_sectors(sp["Symbol"], sp["Name"], sp["Sector"]))[["Symbol", "Name", "Sector"]]
 
 
 def load_nasdaq100() -> pd.DataFrame:
@@ -254,7 +276,8 @@ def universe(args) -> pd.DataFrame:
     if args.codes:
         uni = pd.DataFrame({"Symbol": [c.upper() for c in args.codes]})
         sp = pd.read_csv(DATA_DIR / "sp500.csv")
-        sp = sp.assign(Sector=sp["Symbol"].map(gics_sectors()))[["Symbol", "Name", "Sector"]]
+        sp = sp.assign(Sector=sp["Symbol"].map(gics_sectors()))
+        sp = sp.assign(Sector=refine_sectors(sp["Symbol"], sp["Name"], sp["Sector"]))[["Symbol", "Name", "Sector"]]
         return uni.merge(sp, on="Symbol", how="left").fillna({"Name": uni["Symbol"], "Sector": "-"})
     if args.csv_dir:
         skip = set(INDEXES) | set(SECTOR_ETFS) | set(load_themes(args.theme_file)["티커"])

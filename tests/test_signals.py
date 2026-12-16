@@ -166,3 +166,12 @@ def test_band_base_genians_case():
     burst = [str(d.date()) for d in ev.index[ev["다지기 후 분출"]]]
     assert base == ["2026-11-04"]
     assert burst == ["2026-11-12"]
+
+
+def test_semis_follow_soxx_and_solar_split():
+    from screener.scan import refine_sectors
+
+    sym = pd.Series(["NVDA", "FSLR", "ASML", "IPGP", "ZZSOL", "AAPL"])
+    name = pd.Series(["NVIDIA", "First Solar Inc.", "ASML Holding", "IPG Photonics", "Acme Solar Power Corp", "Apple"])
+    sec = pd.Series(["반도체", "반도체", "Technology", "반도체", "Information Technology", "Information Technology"])
+    assert refine_sectors(sym, name, sec).tolist() == ["반도체", "태양광", "반도체", "Information Technology", "태양광", "Information Technology"]
