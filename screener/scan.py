@@ -472,7 +472,7 @@ def run(args) -> pd.DataFrame:
     if theme_rows and not args.no_holdings and not args.csv_dir:
         print("\n■ 테마 ETF 구성종목 분석")
         attach_holdings(theme_rows, prices, cfg, args)
-        for x in sorted(theme_rows, key=lambda x: -(x.get("hscore") or -99))[:5]:
+        for x in sorted([x for x in theme_rows if x.get("hscore") is not None], key=lambda x: -x["hscore"])[:5]:
             top = ", ".join(f"{h['t']}({h['sc']:+d})" for h in x.get("holdings", []) if "sc" in h)[:90]
             print(f"  {x['etf']:5} {x['name']:<12} 구성종목 가중점수 {x['hscore']:+.1f}  {top}")
     if not args.no_html:

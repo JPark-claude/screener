@@ -264,7 +264,14 @@ const short = n => SHORT[n] || n.replace('국면', '');
 const KIND_OF = Object.fromEntries((D.legend || []).map(l => [l.name, l.kind]));
 const RANGES = [['3개월', 63], ['6개월', 126], ['1년', 252], ['3년', 756], ['전체', 0]];
 let rangePref = matchMedia('(max-width: 600px)').matches ? 63 : 126, markPref = {b: true, s: true};
-const colorOf = (host, v) => { const p = document.createElement('i'); p.style.color = `var(${v})`; host.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+/* 차트 라이브러리는 rgb() 색만 읽는다. 브라우저(특히 iPhone Safari)가 color(srgb …) 등으로 돌려줘도 캔버스로 rgb로 바꾼다 */
+const CX = (() => { const c = document.createElement('canvas'); c.width = c.height = 1; return c.getContext('2d', {willReadFrequently: true}); })();
+const toRgb = (c, fb = 'rgb(128, 128, 128)') => {
+  if (!CX) return fb;
+  CX.clearRect(0, 0, 1, 1); CX.fillStyle = fb; CX.fillStyle = c; CX.fillRect(0, 0, 1, 1);
+  const [r, g, b] = CX.getImageData(0, 0, 1, 1).data; return `rgb(${r}, ${g}, ${b})`;
+};
+const colorOf = (host, v) => { const p = document.createElement('i'); p.style.color = `var(${v})`; host.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return toRgb(c); };
 const alpha = (c, a) => c.replace(/^rgb\((.+)\)$/, `rgba($1,${a})`);
 const sma = (a, n) => { const o = new Array(a.length).fill(null); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
 function bands(a) {
@@ -293,6 +300,14 @@ function mountCharts(root) {
   for (const box of root.querySelectorAll('.cbox')) if (!box.dataset.on) { box.dataset.on = 1; drawChart(box); }
 }
 async function drawChart(box) {
+  try { await drawChartInner(box); }
+  catch (e) {
+    const c = LIVE.get(box); if (c) { try { c.remove(); } catch (_) {} LIVE.delete(box); }
+    box.querySelector('.cv').innerHTML = `<p class="empty">차트를 그리지 못했습니다: ${esc(e && e.message || e)}</p>`;
+    console.error(e);
+  }
+}
+async function drawChartInner(box) {
   const t = box.dataset.chart, cv = box.querySelector('.cv'), tip = box.querySelector('.ctip');
   let J;
   try { J = await loadChart(t); }
