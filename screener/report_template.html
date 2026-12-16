@@ -281,9 +281,9 @@ const toRgb = (c, fb = 'rgb(128, 128, 128)') => {
 const colorOf = (host, v) => { const p = document.createElement('i'); p.style.color = `var(${v})`; host.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return toRgb(c); };
 const alpha = (c, a) => c.replace(/^rgb\((.+)\)$/, `rgba($1,${a})`);
 const sma = (a, n) => { const o = new Array(a.length).fill(null); let s = 0; for (let i = 0; i < a.length; i++) { s += a[i]; if (i >= n) s -= a[i - n]; if (i >= n - 1) o[i] = s / n; } return o; };
-function bands(a) {
-  const m = sma(a, 200), up = [], dn = [];
-  for (let i = 0; i < a.length; i++) { if (m[i] == null) { up.push(null); dn.push(null); continue; } let v = 0; for (let j = i - 199; j <= i; j++) v += (a[j] - m[i]) ** 2; const sd = Math.sqrt(v / 200); up.push(m[i] + 2 * sd); dn.push(m[i] - 2 * sd); }
+function bands(a, n = 200) {
+  const m = sma(a, n), up = [], dn = [];
+  for (let i = 0; i < a.length; i++) { if (m[i] == null) { up.push(null); dn.push(null); continue; } let v = 0; for (let j = i - n + 1; j <= i; j++) v += (a[j] - m[i]) ** 2; const sd = Math.sqrt(v / n); up.push(m[i] + 2 * sd); dn.push(m[i] - 2 * sd); }
   return [up, dn];
 }
 const ymd = s => { const d = new Date(s * 1000); return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`; };
@@ -297,7 +297,7 @@ const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
   <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-m="b" aria-pressed="${markPref.b}">매수 신호</button><button data-m="s" aria-pressed="${markPref.s}">매도·주의</button></div></div>
   <div class="ctip num" aria-live="off"></div>
   <div class="cv" role="img" aria-label="${esc(label)} 일봉 차트. 끌어서 과거로 이동, 휠이나 두 손가락으로 확대"><p class="empty">차트를 불러오는 중…</p></div>
-  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i>볼린저200</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
+  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
 </div>`;
 
 function disposeCharts(root) {
@@ -382,14 +382,17 @@ async function drawChartInner(box) {
   const apply = p => {
     B = BARS[p];
     const c = B.map(x => x.c), pts = a => a.map((v, i) => v == null ? {time: B[i].t} : {time: B[i].t, value: v});
-    const [bu, bd] = bands(c);
+    /* 볼린저: 일봉·주봉은 200, 월봉은 30 (±2σ) */
+    const bbN = p === 'm' ? 30 : 200;
+    const [bu, bd] = bands(c, bbN);
+    box.querySelector('.bbn').textContent = '볼린저' + bbN;
     L.bu.setData(pts(bu)); L.bd.setData(pts(bd));
     L.m240.setData(pts(sma(c, 240))); L.m60.setData(pts(sma(c, 60))); L.m20.setData(pts(sma(c, 20))); L.m5.setData(pts(sma(c, 5)));
     cdl.setData(B.map(x => ({time: x.t, open: x.o, high: x.h, low: x.l, close: x.c})));
     vol.setData(B.map(x => ({time: x.t, value: x.v, color: alpha(x.c >= x.o ? C.red : C.blue, .45)})));
     idxOf = Object.fromEntries(B.map((x, i) => [x.t, i]));
     setMarks(); setRange(rangeBy[p]); show();
-    box.querySelector('.pnote').textContent = p === 'd' ? '' : `이동평균·볼린저도 ${p === 'w' ? '주' : '달'} 단위 (예: 20 = 20${p === 'w' ? '주' : '개월'}) · 과거 신호 화살표는 일봉에서, 이 봉에 든 신호는 위에 표시`;
+    box.querySelector('.pnote').textContent = p === 'd' ? '' : `이동평균·볼린저도 ${p === 'w' ? '주' : '달'} 단위 (예: 20 = 20${p === 'w' ? '주' : '개월'}${p === 'm' ? ', 볼린저는 30개월' : ''}) · 과거 신호 화살표는 일봉에서, 이 봉에 든 신호는 위에 표시`;
     box.querySelector('[data-m]').parentElement.style.display = p === 'd' ? '' : 'none';
     for (const x of box.querySelectorAll('[data-r]')) x.setAttribute('aria-pressed', +x.dataset.r === rangeBy[p]);
     for (const x of box.querySelectorAll('[data-p]')) x.setAttribute('aria-pressed', x.dataset.p === p);
