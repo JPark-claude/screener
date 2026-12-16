@@ -118,7 +118,7 @@ td.w{text-align:right}
 .fine{font-size:13px;color:var(--mut);max-width:70ch}
 svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
 .cbox{margin-top:4px}
-.cbar{display:flex;flex-wrap:wrap;gap:8px 12px;justify-content:space-between;align-items:center}
+.cbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.cbar .seg:last-child{margin-left:auto}
 .seg.sm{border-width:1.5px}.seg.sm button{font-size:14px;min-height:36px;padding:0 10px}
 /* 커서를 움직여도 높이가 변하지 않도록 줄 수를 고정 (높이가 바뀌면 아래 차트가 들썩인다) */
 .ctip{display:grid;grid-template-rows:repeat(2,1.5em);font-size:13px;line-height:1.5em;color:var(--mut);margin-top:8px;font-variant-numeric:tabular-nums;overflow:hidden}
@@ -266,8 +266,11 @@ const loadChart = t => {
 const SHORT = {'매수2국면(힛트선 지지)': '매수2·힛트', '매수4국면 반등': '매수4 반등', '매수4국면 급락': '급락', '매수3국면 연속': '매수3 연속', '속임형 하락 후 반등': '속임형', '2060데드 단기매수': '데드매수', '기준선 돌파': '기준선 돌파', '기준선 상승각 탄생': '기준선↗', '기준선 하락각 전환': '기준선↘', '볼린저200 상한 돌파': 'BB상한', '볼린저200 하한 이탈': 'BB하한', '상한밴드 다지기': '다지기', '다지기 후 분출': '분출', '2060 갭회전 상승': '갭회전↑', '2060 갭회전 하락': '갭회전↓'};
 const short = n => SHORT[n] || n.replace('국면', '');
 const KIND_OF = Object.fromEntries((D.legend || []).map(l => [l.name, l.kind]));
-const RANGES = [['3개월', 63], ['6개월', 126], ['1년', 252], ['3년', 756], ['전체', 0]];
-let rangePref = matchMedia('(max-width: 600px)').matches ? 63 : 126, markPref = {b: true, s: true};
+const RANGES = [['3개월', 91], ['6개월', 182], ['1년', 365], ['3년', 1095], ['전체', 0]];  /* 달력 일수 */
+const PERIODS = [['d', '일봉'], ['w', '주봉'], ['m', '월봉']];
+/* 봉 종류마다 기본 기간을 따로 기억 (주봉 6개월은 26개뿐이라) */
+const rangeBy = {d: matchMedia('(max-width: 600px)').matches ? 91 : 182, w: 1095, m: 0};
+let periodPref = 'd', markPref = {b: true, s: true};
 /* 차트 라이브러리는 rgb() 색만 읽는다. 브라우저(특히 iPhone Safari)가 color(srgb …) 등으로 돌려줘도 캔버스로 rgb로 바꾼다 */
 const CX = (() => { const c = document.createElement('canvas'); c.width = c.height = 1; return c.getContext('2d', {willReadFrequently: true}); })();
 const toRgb = (c, fb = 'rgb(128, 128, 128)') => {
@@ -289,11 +292,12 @@ const pfmt = v => v == null ? '–' : v >= 1000 ? Math.round(v).toLocaleString('
 
 /* 차트 자리 HTML. 열린 뒤 mountCharts()가 채운다 */
 const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
-  <div class="cbar"><div class="seg sm" role="group" aria-label="${esc(label)} 기간">${RANGES.map(([n, b]) => `<button data-r="${b}" aria-pressed="${b === rangePref}">${n}</button>`).join('')}</div>
+  <div class="cbar"><div class="seg sm" role="group" aria-label="${esc(label)} 봉 종류">${PERIODS.map(([k, n]) => `<button data-p="${k}" aria-pressed="${k === periodPref}">${n}</button>`).join('')}</div>
+  <div class="seg sm" role="group" aria-label="${esc(label)} 기간">${RANGES.map(([n, b]) => `<button data-r="${b}" aria-pressed="${b === rangeBy[periodPref]}">${n}</button>`).join('')}</div>
   <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-m="b" aria-pressed="${markPref.b}">매수 신호</button><button data-m="s" aria-pressed="${markPref.s}">매도·주의</button></div></div>
   <div class="ctip num" aria-live="off"></div>
   <div class="cv" role="img" aria-label="${esc(label)} 일봉 차트. 끌어서 과거로 이동, 휠이나 두 손가락으로 확대"><p class="empty">차트를 불러오는 중…</p></div>
-  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span><i style="border-top:1.5px dashed var(--mut);height:0"></i>볼린저200</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
+  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="border-top:1.5px dashed var(--mut);height:0"></i>볼린저200</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
 </div>`;
 
 function disposeCharts(root) {
@@ -322,8 +326,22 @@ async function drawChartInner(box) {
   if (!document.body.contains(box) || !window.LightweightCharts) { if (!window.LightweightCharts) cv.innerHTML = '<p class="empty">차트 라이브러리를 불러오지 못했습니다.</p>'; return; }
   cv.innerHTML = '';
   const C = {ink: colorOf(box, '--ink'), mut: colorOf(box, '--mut'), line: colorOf(box, '--line'), red: colorOf(box, '--red'), blue: colorOf(box, '--blue'), c20: colorOf(box, '--c20'), c60: colorOf(box, '--c60'), c240: colorOf(box, '--c240')};
-  const n = J.c.length, T = []; let day = 0;
-  for (let i = 0; i < n; i++) { day += J.d[i]; T.push(day * 86400); }
+  /* 일봉 → 주봉·월봉: 같은 주(월요일 기준)·같은 달의 봉을 묶는다. 봉의 날짜는 그 기간의 첫 거래일 */
+  const D1 = []; let day = 0;
+  for (let i = 0; i < J.c.length; i++) { day += J.d[i]; D1.push({t: day * 86400, o: J.o[i], h: Math.max(J.h[i], J.o[i], J.c[i]), l: Math.min(J.l[i], J.o[i], J.c[i]), c: J.c[i], v: J.v[i], ev: []}); }
+  for (const [i, nm] of J.e) if (D1[i]) D1[i].ev.push(nm);
+  const group = (bars, key) => {
+    const out = [];
+    for (const x of bars) {
+      const k = key(x.t), last = out[out.length - 1];
+      if (last && last.k === k) { last.h = Math.max(last.h, x.h); last.l = Math.min(last.l, x.l); last.c = x.c; last.v += x.v; last.e = x.t; for (const n of x.ev) if (!last.ev.includes(n)) last.ev.push(n); }
+      else out.push({k, t: x.t, e: x.t, o: x.o, h: x.h, l: x.l, c: x.c, v: x.v, ev: [...x.ev]});
+    }
+    return out;
+  };
+  const weekKey = t => t / 86400 - ((new Date(t * 1000).getUTCDay() + 6) % 7);
+  const monthKey = t => { const d = new Date(t * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+  const BARS = {d: D1, w: group(D1, weekKey), m: group(D1, monthKey)};
   const LW = window.LightweightCharts;
   const chart = LW.createChart(cv, {
     autoSize: true,
@@ -340,49 +358,59 @@ async function drawChartInner(box) {
   const vol = chart.addHistogramSeries({priceScaleId: 'v', priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false});
   chart.priceScale('v').applyOptions({scaleMargins: {top: .86, bottom: 0}});
   const line = (col, w, extra = {}) => chart.addLineSeries({color: col, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra});
-  const [bu, bd] = bands(J.c);
-  const pts = a => a.map((v, i) => v == null ? {time: T[i]} : {time: T[i], value: v});
-  line(C.mut, 1, {lineStyle: 2}).setData(pts(bu));
-  line(C.mut, 1, {lineStyle: 2}).setData(pts(bd));
-  line(C.c240, 2).setData(pts(sma(J.c, 240)));
-  line(C.c60, 1.5).setData(pts(sma(J.c, 60)));
-  line(C.c20, 1.5).setData(pts(sma(J.c, 20)));
-  line(alpha(C.mut, .7), 1).setData(pts(sma(J.c, 5)));
+  const L = {bu: line(C.mut, 1, {lineStyle: 2}), bd: line(C.mut, 1, {lineStyle: 2}), m240: line(C.c240, 2), m60: line(C.c60, 2), m20: line(C.c20, 2), m5: line(alpha(C.mut, .7), 1)};
   const cdl = chart.addCandlestickSeries({upColor: C.red, downColor: C.blue, borderVisible: false, wickUpColor: C.red, wickDownColor: C.blue, priceLineColor: C.mut});
-  cdl.setData(T.map((tm, i) => ({time: tm, open: J.o[i], high: Math.max(J.h[i], J.o[i], J.c[i]), low: Math.min(J.l[i], J.o[i], J.c[i]), close: J.c[i]})));
-  vol.setData(T.map((tm, i) => ({time: tm, value: J.v[i], color: alpha(J.c[i] >= J.o[i] ? C.red : C.blue, .45)})));
   /* 봉이 좁으면(넓게 볼 때) 신호 이름은 감추고 화살표만. 이름은 마우스를 올리면 위에 나온다 */
-  let words = true, msize = .6;
-  const byDay = {};
-  for (const [i, nm] of J.e) (byDay[i] ||= []).push(nm);
+  let words = true, msize = .6, B = D1, idxOf = {};
   const setMarks = () => {
     const M = [];
-    for (const [i, names] of Object.entries(byDay)) {
-      const b = names.filter(x => KIND_OF[x] === '매수'), s = names.filter(x => KIND_OF[x] !== '매수');
-      if (markPref.b && b.length) M.push({time: T[i], position: 'belowBar', shape: 'arrowUp', color: C.red, size: msize, text: words ? b.map(short).join(' ') : ''});
-      if (markPref.s && s.length) M.push({time: T[i], position: 'aboveBar', shape: 'arrowDown', color: KIND_OF[s[0]] === '매도' ? C.blue : C.mut, size: msize, text: words ? s.map(short).join(' ') : ''});
+    /* 신호는 일봉으로 계산한 것이라 일봉에만 화살표로 찍는다 (주봉·월봉은 한 봉에 여러 신호가 겹쳐 읽을 수 없음) */
+    if (B === D1) for (const x of B) {
+      if (!x.ev.length) continue;
+      const b = x.ev.filter(n => KIND_OF[n] === '매수'), s = x.ev.filter(n => KIND_OF[n] !== '매수');
+      if (markPref.b && b.length) M.push({time: x.t, position: 'belowBar', shape: 'arrowUp', color: C.red, size: msize, text: words ? b.map(short).join(' ') : ''});
+      if (markPref.s && s.length) M.push({time: x.t, position: 'aboveBar', shape: 'arrowDown', color: s.some(n => KIND_OF[n] === '매도') ? C.blue : C.mut, size: msize, text: words ? s.map(short).join(' ') : ''});
     }
-    cdl.setMarkers(M.sort((a, b) => a.time - b.time));
+    cdl.setMarkers(M);
   };
-  setMarks();
-  const setRange = b => chart.timeScale().setVisibleLogicalRange(b ? {from: n - b, to: n + 3} : {from: 0, to: n + 3});
-  setRange(rangePref);
+  const setRange = days => {
+    const n = B.length; let from = 0;
+    if (days) { const t0 = B[n - 1].t - days * 86400; while (from < n - 1 && B[from].t < t0) from++; }
+    chart.timeScale().setVisibleLogicalRange({from: Math.max(0, from - .5), to: n - 1 + 3});
+  };
+  const apply = p => {
+    B = BARS[p];
+    const c = B.map(x => x.c), pts = a => a.map((v, i) => v == null ? {time: B[i].t} : {time: B[i].t, value: v});
+    const [bu, bd] = bands(c);
+    L.bu.setData(pts(bu)); L.bd.setData(pts(bd));
+    L.m240.setData(pts(sma(c, 240))); L.m60.setData(pts(sma(c, 60))); L.m20.setData(pts(sma(c, 20))); L.m5.setData(pts(sma(c, 5)));
+    cdl.setData(B.map(x => ({time: x.t, open: x.o, high: x.h, low: x.l, close: x.c})));
+    vol.setData(B.map(x => ({time: x.t, value: x.v, color: alpha(x.c >= x.o ? C.red : C.blue, .45)})));
+    idxOf = Object.fromEntries(B.map((x, i) => [x.t, i]));
+    setMarks(); setRange(rangeBy[p]); show();
+    box.querySelector('.pnote').textContent = p === 'd' ? '' : `이동평균·볼린저도 ${p === 'w' ? '주' : '달'} 단위 (예: 20 = 20${p === 'w' ? '주' : '개월'}) · 과거 신호 화살표는 일봉에서, 이 봉에 든 신호는 위에 표시`;
+    box.querySelector('[data-m]').parentElement.style.display = p === 'd' ? '' : 'none';
+    for (const x of box.querySelectorAll('[data-r]')) x.setAttribute('aria-pressed', +x.dataset.r === rangeBy[p]);
+    for (const x of box.querySelectorAll('[data-p]')) x.setAttribute('aria-pressed', x.dataset.p === p);
+  };
   chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
     const sp = chart.timeScale().options().barSpacing, w = sp >= 11, z = sp >= 8 ? .8 : sp >= 4 ? .6 : .4;
     if (w !== words || z !== msize) { words = w; msize = z; setMarks(); }
   });
-  const idxOf = Object.fromEntries(T.map((tm, i) => [tm, i]));
   const show = i => {
-    if (i == null || i < 0) i = n - 1;
-    const pc = i > 0 ? J.c[i - 1] : null, ch = pc ? (J.c[i] / pc - 1) * 100 : null;
-    const ev = (byDay[i] || []).map(x => `<b class="${KIND_OF[x] === '매수' ? 'buy' : KIND_OF[x] === '매도' ? 'sell' : ''}">${esc(x)}</b>`).join(' · ');
-    tip.innerHTML = `<div class="ohlc"><span>${ymd(T[i])}</span><span>시 ${pfmt(J.o[i])}</span><span>고 ${pfmt(J.h[i])}</span><span>저 ${pfmt(J.l[i])}</span><span>종 <b class="${cls(ch ?? 0)}">${pfmt(J.c[i])}${ch != null ? ` (${ch > 0 ? '+' : ''}${ch.toFixed(2)}%)` : ''}</b></span><span>거래량 ${vfmt(J.v[i])}</span></div><div><span class="ev">${ev || '&nbsp;'}</span></div>`;
+    const n = B.length;
+    if (i == null || i < 0 || i >= n) i = n - 1;
+    const x = B[i], pc = i > 0 ? B[i - 1].c : null, ch = pc ? (x.c / pc - 1) * 100 : null;
+    const ev = x.ev.map(nm => `<b class="${KIND_OF[nm] === '매수' ? 'buy' : KIND_OF[nm] === '매도' ? 'sell' : ''}">${esc(nm)}</b>`).join(' · ');
+    const when = periodPref === 'd' || x.t === x.e ? ymd(x.t) : `${ymd(x.t)}~${ymd(x.e).slice(5)}`;
+    tip.innerHTML = `<div class="ohlc"><span>${when}</span><span>시 ${pfmt(x.o)}</span><span>고 ${pfmt(x.h)}</span><span>저 ${pfmt(x.l)}</span><span>종 <b class="${cls(ch ?? 0)}">${pfmt(x.c)}${ch != null ? ` (${ch > 0 ? '+' : ''}${ch.toFixed(2)}%)` : ''}</b></span><span>거래량 ${vfmt(x.v)}</span></div><div><span class="ev">${ev || '&nbsp;'}</span></div>`;
   };
-  show();
+  apply(periodPref);
   chart.subscribeCrosshairMove(p => show(p && p.time != null ? idxOf[p.time] : null));
   box.querySelector('.cbar').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
-    if (b.dataset.r != null) { rangePref = +b.dataset.r; for (const x of box.querySelectorAll('[data-r]')) x.setAttribute('aria-pressed', x === b); setRange(rangePref); }
+    if (b.dataset.p) { periodPref = b.dataset.p; apply(periodPref); }
+    if (b.dataset.r != null) { rangeBy[periodPref] = +b.dataset.r; for (const x of box.querySelectorAll('[data-r]')) x.setAttribute('aria-pressed', x === b); setRange(rangeBy[periodPref]); }
     if (b.dataset.m) { markPref[b.dataset.m] = !markPref[b.dataset.m]; b.setAttribute('aria-pressed', markPref[b.dataset.m]); setMarks(); }
   });
 }
