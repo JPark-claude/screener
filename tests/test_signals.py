@@ -175,3 +175,20 @@ def test_semis_follow_soxx_and_solar_split():
     name = pd.Series(["NVIDIA", "First Solar Inc.", "ASML Holding", "IPG Photonics", "Acme Solar Power Corp", "Apple"])
     sec = pd.Series(["반도체", "반도체", "Technology", "반도체", "Information Technology", "Information Technology"])
     assert refine_sectors(sym, name, sec).tolist() == ["반도체", "태양광", "반도체", "Information Technology", "태양광", "Information Technology"]
+
+
+def test_first_20ma_breakout():
+    """한 달 넘게 세력선 아래 → 잠깐 걸친 실패 돌파는 무시 → 첫 확실한 돌파만."""
+    from screener.signals import compute_events
+
+    up = list(np.linspace(100, 130, 80))
+    down = list(np.linspace(130, 100, 40))  # 세력선 아래로 눌림
+    poke = [104, 104.5, 104.8, 100, 99]  # 3일 걸쳤다가 다시 밀림 (실패)
+    flat = list(np.linspace(99, 97, 15))
+    jump = [97.5, 108, 110, 111, 112]  # 한방에 쳐올림
+    closes = up + down + poke + flat + jump
+    ev = compute_events(make_df(np.array(closes), vol=10**6))
+    hits = list(np.flatnonzero(ev["첫 세력선 돌파"].to_numpy()))
+    jump_day = len(up) + len(down) + len(poke) + len(flat) + 1
+    assert jump_day in hits
+    assert all(h < len(up) or h >= len(up) + len(down) for h in hits)  # 하락 중에는 없음

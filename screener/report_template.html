@@ -265,6 +265,7 @@ const loadChart = t => {
 };
 const SHORT = {'매수2국면(힛트선 지지)': '매수2·힛트', '매수4국면 반등': '매수4 반등', '매수4국면 급락': '급락', '매수3국면 연속': '매수3 연속', '속임형 하락 후 반등': '속임형', '2060데드 단기매수': '데드매수', '기준선 돌파': '기준선 돌파', '기준선 상승각 탄생': '기준선↗', '기준선 하락각 전환': '기준선↘', '볼린저200 상한 돌파': 'BB상한', '볼린저200 하한 이탈': 'BB하한', '상한밴드 다지기': '다지기', '다지기 후 분출': '분출', '2060 갭회전 상승': '갭회전↑', '2060 갭회전 하락': '갭회전↓'};
 const short = n => SHORT[n] || n.replace('국면', '');
+const FIRST20 = '첫 세력선 돌파';
 const KIND_OF = Object.fromEntries((D.legend || []).map(l => [l.name, l.kind]));
 const RANGES = [['3개월', 91], ['6개월', 182], ['1년', 365], ['3년', 1095], ['전체', 0]];  /* 달력 일수 */
 const PERIODS = [['d', '일봉'], ['w', '주봉'], ['m', '월봉']];
@@ -297,7 +298,7 @@ const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
   <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-m="b" aria-pressed="${markPref.b}">매수 신호</button><button data-m="s" aria-pressed="${markPref.s}">매도·주의</button></div></div>
   <div class="ctip num" aria-live="off"></div>
   <div class="cv" role="img" aria-label="${esc(label)} 일봉 차트. 끌어서 과거로 이동, 휠이나 두 손가락으로 확대"><p class="empty">차트를 불러오는 중…</p></div>
-  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
+  <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b style="color:var(--c20)">●</b> 첫 세력선 돌파</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
 </div>`;
 
 function disposeCharts(root) {
@@ -366,18 +367,20 @@ async function drawChartInner(box) {
   const setMarks = () => {
     const M = [];
     /* 신호는 일봉으로 계산한 것이라 일봉에만 화살표로 찍는다 (주봉·월봉은 한 봉에 여러 신호가 겹쳐 읽을 수 없음) */
+    /* 첫 세력선 돌파는 드물고 중요하므로 세력선 색(주황) 큰 원 + 이름을 항상, 주봉·월봉에서도 표시 */
+    if (markPref.b) for (const x of B) if (x.ev.includes(FIRST20)) M.push({time: x.t, position: 'belowBar', shape: 'circle', color: C.c20, size: Math.max(1.4, msize + .8), text: '첫 세력선 돌파'});
     if (B === D1) for (const x of B) {
       if (!x.ev.length) continue;
-      const b = x.ev.filter(n => KIND_OF[n] === '매수'), s = x.ev.filter(n => KIND_OF[n] !== '매수');
+      const b = x.ev.filter(n => KIND_OF[n] === '매수' && n !== FIRST20), s = x.ev.filter(n => KIND_OF[n] !== '매수');
       if (markPref.b && b.length) M.push({time: x.t, position: 'belowBar', shape: 'arrowUp', color: C.red, size: msize, text: words ? b.map(short).join(' ') : ''});
       if (markPref.s && s.length) M.push({time: x.t, position: 'aboveBar', shape: 'arrowDown', color: s.some(n => KIND_OF[n] === '매도') ? C.blue : C.mut, size: msize, text: words ? s.map(short).join(' ') : ''});
     }
-    cdl.setMarkers(M);
+    cdl.setMarkers(M.sort((a, b) => a.time - b.time));
   };
   const setRange = days => {
     const n = B.length; let from = 0;
     if (days) { const t0 = B[n - 1].t - days * 86400; while (from < n - 1 && B[from].t < t0) from++; }
-    chart.timeScale().setVisibleLogicalRange({from: Math.max(0, from - .5), to: n - 1 + 3});
+    chart.timeScale().setVisibleLogicalRange({from: Math.max(0, from - .5), to: n - 1 + 7});  // 오른쪽 여백: 마지막 봉의 신호 이름이 잘리지 않게
   };
   const apply = p => {
     B = BARS[p];

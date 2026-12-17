@@ -51,6 +51,9 @@ class Config:
     gap_max: float = 15.0  # 20-60 갭 최대(%)
     gap_cv: float = 0.35  # 갭 변동계수 상한(나란히 움직임)
     dead_window: int = 3  # 2060데드 전후 거래일
+    first20_days: int = 30  # 첫 세력선 돌파: 지난 30봉 동안
+    first20_below: int = 20  #   세력선 아래에서 마감한 날이 20일 이상이고
+    first20_hold: int = 5  #   세력선 위에서 5일 연속 버틴 적이 없을 때 처음 올라선 날
     base_window: int = 90  # 상한밴드 다지기: 시험 횟수를 세는 기간(봉)
     base_tests: int = 3  # 상한밴드 시험(헤딩·돌파) 최소 횟수
     base_breaks: int = 2  # 그중 돌파 후 지지한 횟수
@@ -72,6 +75,7 @@ class Config:
             "기준선 돌파": 2,
             "기준선 상승각 탄생": 2,
             "볼린저200 상한 돌파": 2,
+            "첫 세력선 돌파": 3,
             "상한밴드 다지기": 2,  # 미국 2년 백테스트에서 뚜렷한 우위가 없어 가중치는 보통으로
             "다지기 후 분출": 2,
             "거래량 증가": 1,
@@ -285,6 +289,17 @@ def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
     ev["2060데드 임박"] = converge
 
     ev["기준선 돌파"] = _cross_up(c, m240)
+    # 첫 세력선 돌파: 오랫동안(기본 30봉) 세력선 아래에 눌려 있다가 처음으로 종가가 세력선 위로.
+    # '돌파 후 반드시 지지 테스트로 간다' → 이후 세력선 지지 확인이 관건
+    # 잠깐 걸쳤다가 다시 밀린 돌파(지지 실패)는 없던 것으로 본다: 세력선 위에서 5일 연속 버틴 적이 없을 때만
+    above20 = c > m20
+    run20 = above20.astype(int).groupby((~above20).cumsum()).cumsum()  # 세력선 위 연속 일수
+    n = cfg.first20_days
+    held = (run20 >= cfg.first20_hold).shift(1).rolling(n, min_periods=n).max() == 1
+    mostly_below = above20.shift(1).rolling(n, min_periods=n).sum() <= n - cfg.first20_below
+    first20 = _cross_up(c, m20) & ~held & mostly_below
+    # 며칠 사이로 걸쳤다 밀렸다를 반복하면 첫 번째만 (직전 10봉 안에 이미 나왔으면 생략)
+    ev["첫 세력선 돌파"] = first20 & ~(first20.shift(1).rolling(10, min_periods=1).max() == 1)
     ev["기준선 상승각 탄생"] = (s240 > 0) & (s240.shift(1) <= 0)
     ev["기준선 하락각 전환"] = (s240 < 0) & (s240.shift(1) >= 0)
     ev["볼린저200 상한 돌파"] = _cross_up(c, d["bb_upper"])
@@ -297,6 +312,7 @@ def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
 
 
 KIND = {
+    "첫 세력선 돌파": BUY,
     "상한밴드 다지기": BUY,
     "다지기 후 분출": BUY,
     "매수1국면": BUY,
@@ -333,6 +349,7 @@ NOTES = {
     "속임형 하락 후 반등": "2060 갭회전의 마지막 흔들기 이후 세력선 회복",
     "2060데드 단기매수": "데드 직전 급락 후 첫 생명선 돌파 양봉. 1차 목표 세력선, 생명선 게임만",
     "기준선 돌파": "240일선 돌파 = 턴어라운드 확인, 메이저 침투 첫 신호",
+    "첫 세력선 돌파": "한 달 넘게 세력선 아래에 눌려 있다가(잠깐 걸친 실패 돌파는 제외) 처음으로 종가가 세력선 위로. 돌파 후 반드시 지지 테스트가 온다",
     "기준선 상승각 탄생": "기준선 하락 마감, 중기 상승 주기 시작",
     "볼린저200 상한 돌파": "상위각추월 시작. 첫 돌파는 지지 테스트가 따른다",
     "거래량 증가": "진입 신호와 함께 거래량 1.5배 이상",
