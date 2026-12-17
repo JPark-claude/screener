@@ -54,6 +54,7 @@ class Config:
     first20_days: int = 30  # 첫 세력선 돌파: 지난 30봉 동안
     first20_below: int = 20  #   세력선 아래에서 마감한 날이 20일 이상이고
     first20_hold: int = 5  #   세력선 위에서 5일 연속 버틴 적이 없을 때 처음 올라선 날
+    first20_margin: float = 1.0  #   종가가 세력선보다 1% 이상 위인 양봉이어야 '확실한' 돌파
     base_window: int = 90  # 상한밴드 다지기: 시험 횟수를 세는 기간(봉)
     base_tests: int = 3  # 상한밴드 시험(헤딩·돌파) 최소 횟수
     base_breaks: int = 2  # 그중 돌파 후 지지한 횟수
@@ -297,7 +298,11 @@ def compute_events(df: pd.DataFrame, cfg: Config | None = None) -> pd.DataFrame:
     n = cfg.first20_days
     held = (run20 >= cfg.first20_hold).shift(1).rolling(n, min_periods=n).max() == 1
     mostly_below = above20.shift(1).rolling(n, min_periods=n).sum() <= n - cfg.first20_below
-    first20 = _cross_up(c, m20) & ~held & mostly_below
+    # 확실한 돌파만: 종가가 세력선보다 1% 이상 위인 양봉, 그리고 1% 이상 위로 올라선 첫날
+    # (S&P 500 2026-12-17처럼 세력선에 겨우 걸친 +0.1%는 돌파로 보지 않는다)
+    clear = c >= m20 * (1 + cfg.first20_margin / 100)
+    first_clear = clear & (clear.astype(int).groupby((~above20).cumsum()).cumsum() == 1)  # 이번에 세력선 위로 올라선 뒤 처음 1% 넘은 날
+    first20 = first_clear & (c > o) & ~held & mostly_below
     # 며칠 사이로 걸쳤다 밀렸다를 반복하면 첫 번째만 (직전 10봉 안에 이미 나왔으면 생략)
     ev["첫 세력선 돌파"] = first20 & ~(first20.shift(1).rolling(10, min_periods=1).max() == 1)
     ev["기준선 상승각 탄생"] = (s240 > 0) & (s240.shift(1) <= 0)
@@ -349,7 +354,7 @@ NOTES = {
     "속임형 하락 후 반등": "2060 갭회전의 마지막 흔들기 이후 세력선 회복",
     "2060데드 단기매수": "데드 직전 급락 후 첫 생명선 돌파 양봉. 1차 목표 세력선, 생명선 게임만",
     "기준선 돌파": "240일선 돌파 = 턴어라운드 확인, 메이저 침투 첫 신호",
-    "첫 세력선 돌파": "한 달 넘게 세력선 아래에 눌려 있다가(잠깐 걸친 실패 돌파는 제외) 처음으로 종가가 세력선 위로. 돌파 후 반드시 지지 테스트가 온다",
+    "첫 세력선 돌파": "한 달 넘게 세력선 아래에 눌려 있다가 처음으로 세력선 1% 이상 위에서 양봉 마감(겨우 걸친 돌파·실패 돌파 제외). 돌파 후 반드시 지지 테스트가 온다",
     "기준선 상승각 탄생": "기준선 하락 마감, 중기 상승 주기 시작",
     "볼린저200 상한 돌파": "상위각추월 시작. 첫 돌파는 지지 테스트가 따른다",
     "거래량 증가": "진입 신호와 함께 거래량 1.5배 이상",

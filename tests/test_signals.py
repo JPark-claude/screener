@@ -192,3 +192,21 @@ def test_first_20ma_breakout():
     jump_day = len(up) + len(down) + len(poke) + len(flat) + 1
     assert jump_day in hits
     assert all(h < len(up) or h >= len(up) + len(down) for h in hits)  # 하락 중에는 없음
+
+
+def test_first_20ma_breakout_needs_clear_margin():
+    """세력선에 겨우 걸친 돌파(+0.1%)는 신호가 아니다 (S&P 500 2026-12-17 같은 경우)."""
+    from screener.indicators import add_indicators
+    from screener.signals import compute_events
+
+    closes = list(np.linspace(100, 130, 80)) + list(np.linspace(130, 100, 45))
+    df = make_df(np.array(closes + [100.0]), vol=10**6)
+    m20 = add_indicators(df)["ma20"].iloc[-1]
+    for gap, want in ((0.1, False), (1.5, True)):
+        d2 = df.copy()
+        c = m20 * (1 + gap / 100)
+        d2.iloc[-1, d2.columns.get_loc("Close")] = c
+        d2.iloc[-1, d2.columns.get_loc("Open")] = c * 0.98
+        d2.iloc[-1, d2.columns.get_loc("High")] = c * 1.01
+        d2.iloc[-1, d2.columns.get_loc("Low")] = c * 0.97
+        assert bool(compute_events(d2)["첫 세력선 돌파"].iloc[-1]) is want, gap
