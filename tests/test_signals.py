@@ -196,15 +196,15 @@ def test_first_20ma_breakout():
 
 def test_first_20ma_breakout_margin():
     """기본은 세력선 위 양봉이면 돌파(S&P 500 2026-12-17, +0.12%). first20_margin을 주면 그만큼 넘어야 돌파."""
-    from screener.indicators import add_indicators
     from screener.signals import Config, compute_events
 
     closes = list(np.linspace(100, 130, 80)) + list(np.linspace(130, 100, 45))
     df = make_df(np.array(closes + [100.0]), vol=10**6)
-    m20 = add_indicators(df)["ma20"].iloc[-1]
+    s19 = df["Close"].iloc[-20:-1].sum()  # 오늘 종가도 20일선에 들어가므로, 바뀐 20일선 기준으로 gap%가 되게 푼다
     for gap, margin, want in ((0.1, 0.0, True), (0.1, 1.0, False), (1.5, 1.0, True)):
         d2 = df.copy()
-        c = m20 * (1 + gap / 100)
+        g = 1 + gap / 100
+        c = g * s19 / (20 - g)
         d2.iloc[-1, d2.columns.get_loc("Close")] = c
         d2.iloc[-1, d2.columns.get_loc("Open")] = c * 0.98
         d2.iloc[-1, d2.columns.get_loc("High")] = c * 1.01
