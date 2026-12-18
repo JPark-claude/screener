@@ -194,19 +194,19 @@ def test_first_20ma_breakout():
     assert all(h < len(up) or h >= len(up) + len(down) for h in hits)  # 하락 중에는 없음
 
 
-def test_first_20ma_breakout_needs_clear_margin():
-    """세력선에 겨우 걸친 돌파(+0.1%)는 신호가 아니다 (S&P 500 2026-12-17 같은 경우)."""
+def test_first_20ma_breakout_margin():
+    """기본은 세력선 위 양봉이면 돌파(S&P 500 2026-12-17, +0.12%). first20_margin을 주면 그만큼 넘어야 돌파."""
     from screener.indicators import add_indicators
-    from screener.signals import compute_events
+    from screener.signals import Config, compute_events
 
     closes = list(np.linspace(100, 130, 80)) + list(np.linspace(130, 100, 45))
     df = make_df(np.array(closes + [100.0]), vol=10**6)
     m20 = add_indicators(df)["ma20"].iloc[-1]
-    for gap, want in ((0.1, False), (1.5, True)):
+    for gap, margin, want in ((0.1, 0.0, True), (0.1, 1.0, False), (1.5, 1.0, True)):
         d2 = df.copy()
         c = m20 * (1 + gap / 100)
         d2.iloc[-1, d2.columns.get_loc("Close")] = c
         d2.iloc[-1, d2.columns.get_loc("Open")] = c * 0.98
         d2.iloc[-1, d2.columns.get_loc("High")] = c * 1.01
         d2.iloc[-1, d2.columns.get_loc("Low")] = c * 0.97
-        assert bool(compute_events(d2)["첫 세력선 돌파"].iloc[-1]) is want, gap
+        assert bool(compute_events(d2, Config(first20_margin=margin))["첫 세력선 돌파"].iloc[-1]) is want, (gap, margin)
