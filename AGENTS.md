@@ -1,0 +1,79 @@
+# AGENTS.md — 돈의 흐름 국면 스크리너 인수인계
+
+이 파일은 어떤 AI 코딩 도구(Claude Code, Codex, Gemini CLI, Cursor 등)로 작업하든 먼저 읽는 안내서입니다.
+사용법·신호 표·설정 방법의 자세한 설명은 `README.md`에 있으니 함께 읽으세요.
+
+## 프로젝트 한 줄 요약
+
+전자책 『시장이 알려주는 돈의 흐름에 올라타라』 1·2권의 이평선 국면 규칙을 코드로 옮긴 **미국 주식 일봉 스크리너**.
+GitHub Actions가 장중 30분마다 스캔해 GitHub Pages(https://jpark-claude.github.io/screener/)를 갱신하고,
+새 매수 신호를 텔레그램으로 보낸다.
+
+- 사용자: 한국 개인 투자자(반도체·AI 인프라·광통신 중심). 한국어로 소통하고 주로 휴대폰으로 본다.
+- 처음 만든 도구: Claude Code (2026년 11~12월).
+
+## 중요: 기본 브랜치
+
+- 기본 브랜치는 `main`이 아니라 **`claude/quirky-cray-cgdtsg`** 다. 작업도 이 브랜치에서 한다.
+- `pages.yml`의 `push` 트리거도 이 브랜치 이름에 묶여 있다. 브랜치 이름을 바꾸면 워크플로도 같이 고쳐야 한다.
+
+## 구조
+
+```
+screener/
+  scan.py              진입점. 종목 목록 → 시세(yfinance) → 신호 → 리포트. CLI 옵션은 main() 참고
+  signals.py           국면 신호 규칙. 기준값·점수는 Config 데이터클래스에 모여 있음
+  indicators.py        이동평균(5·14·20·60·120·240), 볼린저200, 기울기
+  report.py            결과 JSON·차트 JSON(c/<티커>.json)·HTML 생성
+  report_template.html 결과 웹페이지 템플릿 (지수 → 업종 보드 → 테마 ETF → 종목 목록, 필터·검색·차트)
+  notify.py            텔레그램 알림 (새 매수 신호 + 장 마감 뒤 요약), 중복 방지 기록 alerts.json
+  static/lightweight-charts.js  차트 라이브러리 (페이지와 함께 배포)
+  data/us_listings.csv 상장 목록 비상용 내장본
+  data/sp500.csv       S&P 500 목록(GICS 섹터)
+  data/theme_etfs.csv  세부 섹터·테마 ETF 58개 (그룹,티커,이름) — 여기서 더하거나 뺌
+tests/
+  test_signals.py      신호 회귀 테스트 (tests/data/genians_263860.csv: 지니언스 '상한밴드 다지기' 사례)
+  test_notify.py       알림 선택·중복 방지 테스트
+.github/workflows/pages.yml  예약 스캔 → 텔레그램 → Pages 배포
+```
+
+- 결과물은 `results/`(로컬), 배포용은 `site/`에 만들어지며 둘 다 `.gitignore`. 결과를 커밋하지 않는다.
+
+## 실행과 검증
+
+```bash
+pip install -r requirements.txt
+python -m pytest -q                       # 코드를 고치면 반드시 통과 확인
+python -m screener.scan --codes AAPL NVDA # 빠른 확인 (인터넷 필요)
+python -m screener.scan --csv-dir ./data  # 오프라인 (CSV: Date,Open,High,Low,Close,Volume)
+python -m http.server -d results          # 결과 페이지 확인: http://localhost:8000/screen_YYYYMMDD.html
+python -m screener.notify --data results/latest.json --state results/alerts.json --dry-run
+```
+
+## 자동화 (저장소 안에 있으므로 어떤 도구로 작업해도 그대로 돈다)
+
+- `pages.yml`: 평일 13:00~20:30 UTC 30분마다 + 21:00, 21:40 UTC. 수동 실행(Run workflow) 가능.
+  `screener/**`, `pages.yml`, `requirements.txt`를 기본 브랜치에 push 하면 다시 빌드된다.
+- 시세를 절반 이상 못 받으면(`--min-coverage 0.5`) 실패로 끝나고 이전 페이지가 남는다.
+- 비밀값(Settings → Secrets): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+  선택 변수(Variables): `ALERT_MIN_SCORE`(기본 5), `ALERT_SIGNALS`.
+  **토큰·채팅 ID를 코드나 문서에 절대 적지 않는다.** 이 저장소는 공개 저장소다.
+- 알림 기록은 배포된 사이트의 `alerts.json`을 다음 실행이 내려받아 이어 쓴다.
+
+## 지금까지 정한 규칙과 사용자 선호
+
+- 책 원칙 "추세는 모든 것에 우선한다": 화면 순서는 **지수 → 업종 → 종목**을 지킨다.
+- 신호 조건은 책의 차트 판단을 숫자로 옮긴 근사치다. 규칙을 바꿀 때는 `README.md`의 신호 표도 같이 고친다.
+- 점수는 줄 세우기용일 뿐이다. '다지기 후 분출'은 백테스트에서 방향 우위가 확인되지 않아 +2로 둔 것(README 참고).
+- 반도체 분류는 SOXX 기준(장비·소재 포함), 태양광은 TAN 기준으로 따로. 목록은 `scan.py`의
+  `SOLAR_TICKERS`·`SEMI_EXTRA`·`NOT_SEMI`.
+- 화면과 메시지는 한국어, 휴대폰에서 읽기 쉽게(짧은 줄, 핵심 먼저).
+- 투자 권유 표현은 넣지 않는다.
+
+## 작업할 때 주의
+
+- 신호 로직(`signals.py`)을 고치면 `tests/test_signals.py`가 깨지지 않는지 확인하고, 필요하면 사례 테스트를 추가한다.
+- 장중에는 Yahoo의 미확정 오늘 봉이 들어간다(페이지에 '장중' 표시). 종가 확정 전 신호는 바뀔 수 있다.
+- GitHub 예약 실행은 몇 분~수십 분 늦을 수 있다. 지연은 버그가 아니다.
+- 마켓 데스크(https://jpark-claude.github.io, 저장소 `JPark-claude/JPark-claude.github.io`)는 별개 저장소다.
+  거기에도 `AGENTS.md`가 있다.
