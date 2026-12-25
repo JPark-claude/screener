@@ -145,6 +145,8 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 .pop .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:8px}
 .pop .btns button{min-height:44px;padding:0 18px;font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:5px;background:none;color:var(--ink);cursor:pointer}
 .pop .btns button.main{background:var(--ink);color:var(--bg)}
+.mdlink[hidden]{display:none}
+.mdlink{display:inline-block;margin:0 0 10px;font-size:14px;font-weight:700;color:var(--ink)}
 .cbox{margin-top:4px}
 .cbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.cbar .seg:last-child{margin-left:auto}
 .seg.sm{border-width:1.5px}.seg.sm button{font-size:14px;min-height:36px;padding:0 10px}
@@ -174,6 +176,7 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 <body>
 <header class="band top"><div class="wrap">
   <div class="live" id="live"></div>
+  <a class="mdlink" id="mdlink" href="/" hidden>← 마켓 데스크</a>
   <div class="rsi" id="rsi" aria-label="지수 ETF 일봉 RSI(14)"></div>
   <p class="sub" id="meta">미국 증시 · 일봉 국면 스캔</p>
   <h1 id="title">결과를 불러오는 중입니다</h1>
@@ -504,12 +507,14 @@ function checkRsi(fromPoll) {
 }
 $('rsi').addEventListener('click', e => { if (e.target.closest('.rc')) showRsiPop(RSI, true); });
 renderRsi();
-setTimeout(() => checkRsi(false), 400);
+/* 마켓 데스크 탭 안에 들어가 있으면 RSI 팝업은 마켓 데스크가 띄운다 (두 번 뜨지 않게) */
+const EMBED = (() => { try { return window.top !== window.self; } catch (_) { return true; } })();
+if (!EMBED) { setTimeout(() => checkRsi(false), 400); $('mdlink').hidden = false; }
 /* 열어 둔 페이지는 2분마다 새 RSI를 확인 (전체 페이지보다 훨씬 작은 rsi.json) */
 if (location.protocol.startsWith('http')) setInterval(async () => {
   try {
     const j = await (await fetch('rsi.json?t=' + Date.now(), {cache: 'no-store'})).json();
-    if (j.generated && j.generated !== rsiGen && Array.isArray(j.rsi)) { rsiGen = j.generated; RSI = applyRsiTest(j.rsi); renderRsi(); checkRsi(true); }
+    if (j.generated && j.generated !== rsiGen && Array.isArray(j.rsi)) { rsiGen = j.generated; RSI = applyRsiTest(j.rsi); renderRsi(); if (!EMBED) checkRsi(true); }
   } catch (_) {}
 }, 120000);
 
