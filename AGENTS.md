@@ -30,6 +30,8 @@ screener/
   rsi_alert.py         지수 ETF(VOO·QQQ·SOXX·IWM) 일봉 RSI(14) 구간: 70 과매수 부분 익절 · 60 과매수 주의 ·
                        40 과매도 관찰 · 30 과매도 분할매수 (문구는 사용자 지정). 페이지 팝업·rsi.json·텔레그램에 쓰임
   static/lightweight-charts.js  차트 라이브러리 (페이지와 함께 배포)
+  static/chart.html    큰 차트 화면 (그리기·보조지표·종목 목록·메모). c/list.json(종목 목록)과 c/<티커>.json을 읽음
+  static/draw.js       그리기·저장·동기화 공용 코드
   data/us_listings.csv 상장 목록 비상용 내장본
   data/sp500.csv       S&P 500 목록(GICS 섹터)
   data/theme_etfs.csv  세부 섹터·테마 ETF 58개 (그룹,티커,이름) — 여기서 더하거나 뺌
@@ -76,9 +78,11 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
 
 ## 작업할 때 주의
 
-- 차트 그리기(추세선·수평선·메모)는 `report_template.html`의 `setupDraw()`. 사용자의 선은 브라우저 localStorage의
-  `screener-draw:<티커>`(동기화를 켰으면 Gist에도)에 있으므로, 이 키나 모양 형식을 바꾸면 이미 그어 둔 선이 사라진다. 바꿀 때는 옛 형식도 읽게 한다.
-  동기화(`syncOnce()`·`mergeDraws()`)는 사용자의 비밀 Gist를 쓴다. 토큰은 사용자가 페이지에 직접 넣어 브라우저에만 두며, 코드·문서·로그에 남기지 않는다.
+- 차트 그리기: 큰 차트 화면은 `static/chart.html`, 저장·동기화·선 그리기 코드는 `static/draw.js`(`window.DR`)이고 목록의 작은 차트도 같이 쓴다
+  (작은 차트는 보기만). 목록 페이지가 chart.html을 iframe으로 꽉 채워 띄운다. 작은 차트는 lightweight-charts v4, 큰 차트는 v5(`lightweight-charts5.js`).
+- 사용자의 선은 브라우저 localStorage의 `screener-draw:<티커>`(동기화를 켰으면 Gist에도)에 있으므로, 이 키나 모양 형식(draw.js 맨 위 설명)을
+  바꾸면 이미 그어 둔 선이 사라진다. 바꿀 때는 옛 형식도 읽게 한다. 동기화는 사용자의 비밀 Gist를 쓴다.
+  토큰은 사용자가 페이지에 직접 넣어 브라우저에만 두며, 코드·문서·로그에 남기지 않는다.
 - 신호 로직(`signals.py`)을 고치면 `tests/test_signals.py`가 깨지지 않는지 확인하고, 필요하면 사례 테스트를 추가한다.
 - 장중에는 Yahoo의 미확정 오늘 봉이 들어간다(페이지에 '장중' 표시). 종가 확정 전 신호는 바뀔 수 있다.
 - GitHub 예약 실행은 몇 분~수십 분 늦을 수 있다. 지연은 버그가 아니다.
