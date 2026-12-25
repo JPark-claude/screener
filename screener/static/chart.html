@@ -193,7 +193,7 @@ function build(keepView) {
   const c = B.map(x => x.c); vals = {};
   if (st.ind.vol) { const v = chart.addSeries(LW.HistogramSeries, {priceScaleId: 'v', priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false}); v.priceScale().applyOptions({scaleMargins: {top: .85, bottom: 0}}); v.setData(B.map(x => ({time: x.t, value: x.v, color: al(x.c >= x.o ? C.red : C.blue, .35)}))); }
   if (st.ind.bb) { const b = bands(c, st.per === 'm' ? 30 : 200); for (const k of [0, 1]) line(C.bb, 4).setData(pts(b.map(x => x[k]))); }
-  if (st.ind.ma) for (const [n, k] of [[240, 'c240'], [120, 'c120'], [60, 'c60'], [20, 'c20'], [14, 'c14'], [5, 'mut'], [3, 'c3']]) { const m = sma(c, n); vals['MA' + n] = [m, k]; line(C[k], n <= 5 ? 1 : n === 14 ? 1.5 : 2).setData(pts(m)); }
+  if (st.ind.ma) for (const [n, k] of [[240, 'c240'], [120, 'c120'], [60, 'c60'], [20, 'c20'], [14, 'c14'], [5, 'mut'], [3, 'c3']]) { const m = sma(c, n); vals['MA' + n] = [m, k]; line(C[k], [5, 20, 60, 240].includes(n) ? 3 : 1).setData(pts(m)); }
   cdl = chart.addSeries(LW.CandlestickSeries, {upColor: C.red, downColor: C.blue, borderVisible: false, wickUpColor: C.red, wickDownColor: C.blue, priceLineColor: C.mut});
   cdl.setData(B.map(x => ({time: x.t, open: x.o, high: x.h, low: x.l, close: x.c})));
   V = DR.view({chart, series: cdl, bars: () => B, step, list, colors: C, fmt: pf, extra: () => tmp, sel: () => sel}); ({X, Y, at, hit, xy} = V);
