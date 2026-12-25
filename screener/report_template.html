@@ -465,7 +465,7 @@ const RSI_TEST = new URLSearchParams(location.search).get('rsitest');
 const rsiLevel = v => v >= 70 ? ['ob2', '과매수 부분 익절'] : v >= 60 ? ['ob1', '과매수 주의'] : v <= 30 ? ['os2', '과매도 분할매수'] : v <= 40 ? ['os1', '과매도 관찰'] : [null, null];
 const applyRsiTest = rows => {
   if (!RSI_TEST) return rows;
-  const want = Object.fromEntries(RSI_TEST.split(',').map(x => x.split(':')).filter(([t, v]) => t && !isNaN(+v)).map(([t, v]) => [t.trim().toUpperCase(), +v]));
+  const want = Object.fromEntries(RSI_TEST.split(',').map(x => x.split(':')).filter(([t, v]) => t && Number.isFinite(+v)).map(([t, v]) => [t.trim().toUpperCase(), +v]));
   return rows.map(r => r.t in want ? {...r, rsi: want[r.t], code: rsiLevel(want[r.t])[0], label: rsiLevel(want[r.t])[1], test: true} : r);
 };
 RSI = applyRsiTest(RSI);
