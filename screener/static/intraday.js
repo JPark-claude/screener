@@ -1,7 +1,8 @@
 /* 분봉 공용 코드 (목록의 작은 차트와 큰 차트가 같이 쓴다) → window.IN
    c/i/<티커>.json 에 1분봉(최근 2거래일)·5분봉(20거래일)·60분봉(1년)이 들어 있다 (scan.py가 30분마다 받음).
    3분은 1분에서, 10·15·30분은 5분에서, 120·240분은 60분에서 묶는다. 묶음은 그날 첫 봉(장 시작)부터 센다.
-   시각은 거래소 현지 시각을 UTC인 것처럼 넣은 초 (미국 종목이면 뉴욕 시각). 봉 모양: {t, e, o, h, l, c, v, ev: []} */
+   시각은 거래소 현지 시각을 UTC인 것처럼 넣은 초 (미국 종목이면 뉴욕 시각). 봉 모양: {t, e, o, h, l, c, v, ev: []}
+   신호: 파일의 e[분] = [[기준 분봉 첫 시각부터 몇 분 뒤 봉인지, n의 번호]] — scan.py가 그 분봉으로 같은 국면 규칙을 계산해 넣음 */
 (function () {
   'use strict';
   const MINS = [1, 3, 5, 10, 15, 30, 60, 120, 240];
@@ -50,15 +51,17 @@
     const b = BASE(m), e = J && J.s && J.s[b];
     if (!e) return [];
     J._d = J._d || {};
+    const key = 'm' + m;
+    if (J._d[key]) return J._d[key];
     if (!J._d[b]) J._d[b] = decode(e);
-    if (m === b) return J._d[b];
-    const key = 'g' + m;
-    if (!J._d[key]) J._d[key] = group(J._d[b], m);
-    return J._d[key];
+    const out = m === b ? J._d[b].map(x => ({...x, ev: []})) : group(J._d[b], m);
+    const at = new Map(out.map((x, i) => [x.t, i]));
+    for (const [off, k] of (J.e && J.e[m]) || []) { const i = at.get(e.t0 + off * 60), n = J.n[k]; if (i != null && n && !out[i].ev.includes(n)) out[i].ev.push(n); }
+    return (J._d[key] = out);
   }
 
   const hm = s => { const d = new Date(s * 1000); return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
-  const note = m => `${m}분봉 · 이동평균·볼린저200도 ${m}분봉 단위 · ${SPAN[BASE(m)]} · 30분마다 갱신이라 최대 30분 늦음 · 과거 신호 화살표는 일봉에서`;
+  const note = m => `${m}분봉 · 이동평균·볼린저200도 ${m}분봉 단위 · ${SPAN[BASE(m)]} · 30분마다 갱신이라 최대 30분 늦음 · 신호도 ${m}분봉 기준으로 계산(참고용)`;
 
   window.IN = {MINS, BASE, SPAN, load, bars, hm, note, drop: t => cache.delete(t)};
 })();

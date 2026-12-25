@@ -6,7 +6,7 @@
 <title>큰 차트 · 국면 스크리너</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Noto+Sans+KR:wght@400;500;700&display=swap">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#666,#a0a0a0);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f3f3f3,#1b1b1b);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#d9ae00,#ffd43b);--d0:light-dark(#0b7285,#3bc9db);--d1:light-dark(#c2255c,#f783ac);--d2:light-dark(#111,#f1f1f1);--d3:light-dark(#6741d9,#b197fc);--d4:light-dark(#d9480f,#ffa94d)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#666,#a0a0a0);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f3f3f3,#1b1b1b);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c3:light-dark(#d6336c,#faa2c1);--c14:light-dark(#0c8599,#66d9e8);--c120:light-dark(#8d5a2b,#d8a06a);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#d9ae00,#ffd43b);--d0:light-dark(#0b7285,#3bc9db);--d1:light-dark(#c2255c,#f783ac);--d2:light-dark(#111,#f1f1f1);--d3:light-dark(#6741d9,#b197fc);--d4:light-dark(#d9480f,#ffa94d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
@@ -185,7 +185,7 @@ function build(keepView) {
   if (!D1.length) return;
   const old = keepView && chart ? ts.getVisibleLogicalRange() : null;
   if (chart) chart.remove();
-  C = Object.fromEntries(['bg', 'ink', 'mut', 'line', 'red', 'blue', 'c20', 'c60', 'c240', 'bb', 'd0', 'd1', 'd2', 'd3', 'd4'].map(k => [k, col('--' + k)]));
+  C = Object.fromEntries(['bg', 'ink', 'mut', 'line', 'red', 'blue', 'c3', 'c14', 'c20', 'c60', 'c120', 'c240', 'bb', 'd0', 'd1', 'd2', 'd3', 'd4'].map(k => [k, col('--' + k)]));
   B = isI(st.per) ? IN.bars(IJ, +st.per.slice(1)).map(x => ({...x})) : group(D1, st.per); at0 = Object.fromEntries(B.map((x, i) => [x.t, i]));
   chart = LW.createChart(cv, {autoSize: true, layout: {background: {type: 'solid', color: C.bg}, textColor: C.mut, fontFamily: 'Archivo, "Noto Sans KR", sans-serif', fontSize: 12, panes: {separatorColor: C.line, separatorHoverColor: al(C.d0, .2)}}, grid: {vertLines: {color: al(C.line, .5)}, horzLines: {color: al(C.line, .8)}}, crosshair: {mode: 0}, rightPriceScale: {borderVisible: false, scaleMargins: {top: phone.matches ? .16 : .12, bottom: st.ind.vol ? .2 : .06}}, timeScale: {borderColor: C.line, minBarSpacing: .5, timeVisible: isI(st.per), secondsVisible: false, tickMarkFormatter: (s, k) => { const d = new Date(s * 1000); return k === 0 ? d.getUTCFullYear() + '' : k === 1 ? d.getUTCMonth() + 1 + '월' : k === 2 ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : IN.hm(s); }}, localization: {timeFormatter: s => isI(st.per) ? ymd(s) + ' ' + IN.hm(s) : ymd(s), priceFormatter: pf}});
   ts = chart.timeScale();
@@ -193,7 +193,7 @@ function build(keepView) {
   const c = B.map(x => x.c); vals = {};
   if (st.ind.vol) { const v = chart.addSeries(LW.HistogramSeries, {priceScaleId: 'v', priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false}); v.priceScale().applyOptions({scaleMargins: {top: .85, bottom: 0}}); v.setData(B.map(x => ({time: x.t, value: x.v, color: al(x.c >= x.o ? C.red : C.blue, .35)}))); }
   if (st.ind.bb) { const b = bands(c, st.per === 'm' ? 30 : 200); for (const k of [0, 1]) line(C.bb, 4).setData(pts(b.map(x => x[k]))); }
-  if (st.ind.ma) for (const [n, k] of [[240, 'c240'], [60, 'c60'], [20, 'c20'], [5, 'mut']]) { const m = sma(c, n); vals['MA' + n] = [m, k]; line(C[k], n === 5 ? 1 : 2).setData(pts(m)); }
+  if (st.ind.ma) for (const [n, k] of [[240, 'c240'], [120, 'c120'], [60, 'c60'], [20, 'c20'], [14, 'c14'], [5, 'mut'], [3, 'c3']]) { const m = sma(c, n); vals['MA' + n] = [m, k]; line(C[k], n <= 5 ? 1 : n === 14 ? 1.5 : 2).setData(pts(m)); }
   cdl = chart.addSeries(LW.CandlestickSeries, {upColor: C.red, downColor: C.blue, borderVisible: false, wickUpColor: C.red, wickDownColor: C.blue, priceLineColor: C.mut});
   cdl.setData(B.map(x => ({time: x.t, open: x.o, high: x.h, low: x.l, close: x.c})));
   V = DR.view({chart, series: cdl, bars: () => B, step, list, colors: C, fmt: pf, extra: () => tmp, sel: () => sel}); ({X, Y, at, hit, xy} = V);
@@ -214,7 +214,7 @@ let subs = [];
 const place = () => { if (!chart) return; const P = chart.panes(); let y = 0; P.forEach((p, i) => { if (i) { const e = $('panes').children[i - 1]; if (e) e.style.top = y + 4 + 'px'; } y += p.getHeight() + 1; }); };
 const placeRo = new ResizeObserver(() => requestAnimationFrame(place)); placeRo.observe(cv);
 cv.addEventListener('pointerup', () => requestAnimationFrame(place));
-/* 과거 신호: 일봉에만 화살표로. 첫 세력선 돌파는 드물어서 주봉·월봉에도 원으로 (목록의 작은 차트와 같은 규칙) */
+/* 과거 신호: 일봉과 분봉(그 분봉으로 계산한 신호)에 화살표로. 첫 세력선 돌파는 드물어서 주봉·월봉에도 원으로 (목록의 작은 차트와 같은 규칙) */
 let marks = null, wide = null;
 function setMarks() {
   const sp = ts.options().barSpacing, w = sp >= 11 ? 2 : sp >= 4 ? 1 : 0; if (w === wide) return; wide = w;
@@ -222,7 +222,7 @@ function setMarks() {
   for (const x of B) {
     if (!x.ev.length) continue;
     if (st.ind.sb && x.ev.includes(FIRST20)) M.push({time: x.t, position: 'belowBar', shape: 'circle', color: C.c20, size: 1.4, text: '첫 세력선 돌파'});
-    if (st.per !== 'd') continue;
+    if (st.per !== 'd' && !isI(st.per)) continue;
     const b = x.ev.filter(n => K[n] === '매수' && n !== FIRST20), s = x.ev.filter(n => K[n] !== '매수');
     if (st.ind.sb && b.length) M.push({time: x.t, position: 'belowBar', shape: 'arrowUp', color: C.red, size: z, text: w > 1 ? b.map(sh).join(' ') : ''});
     if (st.ind.ss && s.length) M.push({time: x.t, position: 'aboveBar', shape: 'arrowDown', color: s.some(n => K[n] === '매도') ? C.blue : C.mut, size: z, text: w > 1 ? s.map(sh).join(' ') : ''});
@@ -349,7 +349,7 @@ async function load(t, keepView) {
 }
 const pick = t => { st.t = t; tool = sel = tmp = act = pend = null; undo = []; redo = []; D1 = []; V = null; keep(); try { const u = new URL(location); u.searchParams.set('t', t); history.replaceState(history.state, '', u); } catch (_) {} head(); ui(); sheet(false); load(t); };
 const sheet = v => { $('side').classList.toggle('on', v); $('listb').setAttribute('aria-expanded', v); };
-const INDS = [['sb', '매수 신호'], ['ss', '매도·주의 신호'], ['ma', '이동평균 5·20·60·240'], ['bb', '볼린저밴드'], ['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['rs', 'RS선 (지수 대비)']];
+const INDS = [['sb', '매수 신호'], ['ss', '매도·주의 신호'], ['ma', '이동평균 3·5·14·20·60·120·240'], ['bb', '볼린저밴드'], ['vol', '거래량'], ['rsi', 'RSI'], ['macd', 'MACD'], ['rs', 'RS선 (지수 대비)']];
 $('ind').innerHTML = INDS.map(([k, n]) => `<label><input type="checkbox" id="i-${k}">${n}</label>`).join('');
 const syncInd = () => INDS.forEach(([k]) => { $('i-' + k).checked = !!st.ind[k]; });
 const menu = v => { $('ind').hidden = !v; $('indb').setAttribute('aria-expanded', v); };

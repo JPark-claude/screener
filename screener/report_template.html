@@ -13,7 +13,7 @@
    COLOUR white or near-black ground, black ink, signal red for buy, sober blue for sell, one grey
    TYPE Archivo wide 800 for numerals and titles + Noto Sans KR for Hangul
    LAYOUT thick top rule, title with the finding, index strip, sector board full width, then the stock list; one column on phones */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#6b6b6b,#9b9b9b);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#f2c200,#ffd43b);--dr:light-dark(#0b7285,#3bc9db);--d0:var(--dr);--d1:light-dark(#c2255c,#f783ac);--d2:light-dark(#111,#f1f1f1);--d3:light-dark(#6741d9,#b197fc);--d4:light-dark(#d9480f,#ffa94d)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#6b6b6b,#9b9b9b);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c3:light-dark(#d6336c,#faa2c1);--c14:light-dark(#0c8599,#66d9e8);--c120:light-dark(#8d5a2b,#d8a06a);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#f2c200,#ffd43b);--dr:light-dark(#0b7285,#3bc9db);--d0:var(--dr);--d1:light-dark(#c2255c,#f783ac);--d2:light-dark(#111,#f1f1f1);--d3:light-dark(#6741d9,#b197fc);--d4:light-dark(#d9480f,#ffa94d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -345,7 +345,7 @@ const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
   <div class="dbar"><button class="main" data-big="${esc(t)}">크게 보기·그리기</button><a href="${esc(DR.tvUrl(t))}" target="_blank" rel="noopener">트레이딩뷰</a><button class="sbtn">${DR.synced() ? '동기화 ✓' : '동기화'}</button></div>
   <div class="ctip num" aria-live="off"></div>
   <div class="cv" role="img" aria-label="${esc(label)} 일봉 차트. 끌어서 과거로 이동, 휠이나 두 손가락으로 확대"><p class="empty">차트를 불러오는 중…</p></div>
-  <div class="key"><span><i class="cdl"></i><span class="pkn">일봉</span></span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b style="color:var(--c20)">●</b> 첫 세력선 돌파</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
+  <div class="key"><span><i class="cdl"></i><span class="pkn">일봉</span></span><span><i style="background:var(--c3)"></i>3</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c14)"></i>14 힛트선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c120)"></i>120 경기선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b style="color:var(--c20)">●</b> 첫 세력선 돌파</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
 </div>`;
 
 function disposeCharts(root) {
@@ -373,7 +373,7 @@ async function drawChartInner(box) {
   }
   if (!document.body.contains(box) || !window.LightweightCharts) { if (!window.LightweightCharts) cv.innerHTML = '<p class="empty">차트 라이브러리를 불러오지 못했습니다.</p>'; return; }
   cv.innerHTML = '';
-  const C = {ink: colorOf(box, '--ink'), mut: colorOf(box, '--mut'), line: colorOf(box, '--line'), red: colorOf(box, '--red'), blue: colorOf(box, '--blue'), c20: colorOf(box, '--c20'), c60: colorOf(box, '--c60'), c240: colorOf(box, '--c240'), bb: colorOf(box, '--bb')};
+  const C = {ink: colorOf(box, '--ink'), mut: colorOf(box, '--mut'), line: colorOf(box, '--line'), red: colorOf(box, '--red'), blue: colorOf(box, '--blue'), c20: colorOf(box, '--c20'), c60: colorOf(box, '--c60'), c240: colorOf(box, '--c240'), c3: colorOf(box, '--c3'), c14: colorOf(box, '--c14'), c120: colorOf(box, '--c120'), bb: colorOf(box, '--bb')};
   /* 일봉 → 주봉·월봉: 같은 주(월요일 기준)·같은 달의 봉을 묶는다. 봉의 날짜는 그 기간의 첫 거래일 */
   const D1 = []; let day = 0;
   for (let i = 0; i < J.c.length; i++) { day += J.d[i]; D1.push({t: day * 86400, o: J.o[i], h: Math.max(J.h[i], J.o[i], J.c[i]), l: Math.min(J.l[i], J.o[i], J.c[i]), c: J.c[i], v: J.v[i], ev: []}); }
@@ -412,7 +412,7 @@ async function drawChartInner(box) {
   chart.priceScale('v').applyOptions({scaleMargins: {top: .86, bottom: 0}});
   const line = (col, w, extra = {}) => chart.addLineSeries({color: col, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra});
   /* 볼린저200: 노란 실선, 이동평균선(2px)의 3배 굵기 */
-  const L = {bu: line(C.bb, 6), bd: line(C.bb, 6), m240: line(C.c240, 2), m60: line(C.c60, 2), m20: line(C.c20, 2), m5: line(alpha(C.mut, .7), 1)};
+  const L = {bu: line(C.bb, 6), bd: line(C.bb, 6), m240: line(C.c240, 2), m120: line(C.c120, 2), m60: line(C.c60, 2), m20: line(C.c20, 2), m14: line(C.c14, 1.5), m5: line(alpha(C.mut, .8), 1), m3: line(alpha(C.c3, .8), 1)};
   const cdl = chart.addCandlestickSeries({upColor: C.red, downColor: C.blue, borderVisible: false, wickUpColor: C.red, wickDownColor: C.blue, priceLineColor: C.mut});
   /* 봉이 좁으면(넓게 볼 때) 신호 이름은 감추고 화살표만. 이름은 마우스를 올리면 위에 나온다 */
   let words = true, msize = .6, B = D1, idxOf = {};
@@ -421,7 +421,7 @@ async function drawChartInner(box) {
     /* 신호는 일봉으로 계산한 것이라 일봉에만 화살표로 찍는다 (주봉·월봉은 한 봉에 여러 신호가 겹쳐 읽을 수 없음) */
     /* 첫 세력선 돌파는 드물고 중요하므로 세력선 색(주황) 큰 원 + 이름을 항상, 주봉·월봉에서도 표시 */
     if (markPref.b) for (const x of B) if (x.ev.includes(FIRST20)) M.push({time: x.t, position: 'belowBar', shape: 'circle', color: C.c20, size: Math.max(1.4, msize + .8), text: '첫 세력선 돌파'});
-    if (B === D1) for (const x of B) {
+    if (B === D1 || isI(cur)) for (const x of B) {
       if (!x.ev.length) continue;
       const b = x.ev.filter(n => KIND_OF[n] === '매수' && n !== FIRST20), s = x.ev.filter(n => KIND_OF[n] !== '매수');
       if (markPref.b && b.length) M.push({time: x.t, position: 'belowBar', shape: 'arrowUp', color: C.red, size: msize, text: words ? b.map(short).join(' ') : ''});
@@ -444,13 +444,13 @@ async function drawChartInner(box) {
     const [bu, bd] = bands(c, bbN);
     box.querySelector('.bbn').textContent = '볼린저' + bbN;
     L.bu.setData(pts(bu)); L.bd.setData(pts(bd));
-    L.m240.setData(pts(sma(c, 240))); L.m60.setData(pts(sma(c, 60))); L.m20.setData(pts(sma(c, 20))); L.m5.setData(pts(sma(c, 5)));
+    for (const n of [240, 120, 60, 20, 14, 5, 3]) L['m' + n].setData(pts(sma(c, n)));
     cdl.setData(B.map(x => ({time: x.t, open: x.o, high: x.h, low: x.l, close: x.c})));
     vol.setData(B.map(x => ({time: x.t, value: x.v, color: alpha(x.c >= x.o ? C.red : C.blue, .45)})));
     idxOf = Object.fromEntries(B.map((x, i) => [x.t, i]));
     setMarks(); setRange(rangeBy[p]); show();
     box.querySelector('.pnote').textContent = isI(p) ? IN.note(+p.slice(1)) : p === 'd' ? '' : `이동평균·볼린저도 ${p === 'w' ? '주' : '달'} 단위 (예: 20 = 20${p === 'w' ? '주' : '개월'}${p === 'm' ? ', 볼린저는 30개월' : ''}) · 과거 신호 화살표는 일봉에서, 이 봉에 든 신호는 위에 표시`;
-    box.querySelector('[data-m]').parentElement.style.display = p === 'd' ? '' : 'none';
+    box.querySelector('[data-m]').parentElement.style.display = p === 'd' || isI(p) ? '' : 'none';
     box.querySelector('.rseg').style.display = isI(p) ? 'none' : '';
     const isel = box.querySelector('.isel'); isel.value = isI(p) ? p : ''; isel.classList.toggle('on', isI(p));
     box.querySelector('.pkn').textContent = isI(p) ? p.slice(1) + '분봉' : {d: '일봉', w: '주봉', m: '월봉'}[p];

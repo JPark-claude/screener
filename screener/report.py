@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .signals import KIND, NOTES, Config
+from .signals import KIND, NOTES, Config, bar_history
 
 CHART_DAYS = 360  # 지수 미니 차트에 넣는 종가 수
 
@@ -41,13 +41,28 @@ def chart_payload(df: pd.DataFrame, history=()) -> dict:
 # 분봉: 1분봉(최근 2거래일)·5분봉(20거래일)·60분봉(1년)만 받아 두고, 3분은 1분에서, 10·15·30분은 5분에서,
 # 120·240분은 60분에서 페이지가 묶는다. 시각은 거래소 현지 시각을 UTC인 것처럼 넣는다(차트 눈금이 현지 시각으로 보이게)
 INTRADAY_KEEP = {1: 2, 5: 20, 60: None}  # 간격(분): 남길 거래일 수 (None = 받은 것 전부)
+INTRADAY_MINS = [1, 3, 5, 10, 15, 30, 60, 120, 240]
+INTRADAY_BASE = lambda m: 1 if m < 5 else 5 if m < 60 else 60
 
 
-def intraday_payload(frames: dict) -> dict | None:
+def group_minutes(df: pd.DataFrame, m: int) -> pd.DataFrame:
+    """분봉을 m분봉으로 묶는다. 그날 첫 봉(장 시작)부터 m분씩 (static/intraday.js 의 group과 같은 규칙)"""
+    t = df.index
+    day = t.normalize()
+    first = pd.Series(t, index=t).groupby(day).transform("min").to_numpy()
+    key = day.asi8 // 1 + ((t - first) // pd.Timedelta(minutes=m)).to_numpy()  # 같은 날 안에서만 비교하므로 단위 무관
+    g = df.groupby(key, sort=False)
+    out = pd.DataFrame({"Open": g["Open"].first(), "High": g["High"].max(), "Low": g["Low"].min(),
+                        "Close": g["Close"].last(), "Volume": g["Volume"].sum()})
+    out.index = pd.DatetimeIndex(pd.Series(t, index=t).groupby(key, sort=False).first().to_numpy())
+    return out
+
+
+def intraday_payload(frames: dict, signals: bool = True) -> dict | None:
     """{간격(분): 분봉 df(현지 시각, tz 없음)} → {"s": {간격: …}}. 파일을 줄이려고 정수로 넣는다.
     t0: 첫 봉 시각(초), st: 간격(초), g: [[i, 칸 수]] 바로 앞 봉과 1칸이 아닌 곳(밤·주말), q: 가격 단위,
     c: 종가(첫 값은 q 단위 정수, 다음부터 앞 봉과의 차이), o·h·l: 종가와의 차이(q 단위), vq: 거래량 단위, v: 거래량÷vq."""
-    out = {}
+    out, base = {}, {}
     for m, df in frames.items():
         if df is None or df.empty:
             continue
@@ -58,6 +73,7 @@ def intraday_payload(frames: dict) -> dict | None:
             df = df[df.index.normalize().isin(days)]
         if df.empty or df["Close"].max() <= 0:
             continue
+        base[m] = df
         sec = ((df.index - pd.Timestamp("1970-01-01")) // pd.Timedelta(seconds=1)).astype("int64").tolist()
         st = m * 60
         gaps = [int((b - a) // st) for a, b in zip(sec, sec[1:])]
@@ -73,7 +89,27 @@ def intraday_payload(frames: dict) -> dict | None:
             "o": [a - b for a, b in zip(o, c)], "h": [a - b for a, b in zip(h, c)], "l": [a - b for a, b in zip(l, c)],
             "vq": vq, "v": [int(round(x / vq)) for x in vol],
         }
-    return {"s": out} if out else None
+    if not out:
+        return None
+    # 분봉마다 같은 국면 규칙으로 계산한 과거 신호: e[분] = [[그 봉 시각 - 기준 분봉 첫 시각(분), 이름 번호]]
+    names, ev = [], {}
+    for m in INTRADAY_MINS if signals else []:
+        b = INTRADAY_BASE(m)
+        if b not in base:
+            continue
+        df = base[b] if m == b else group_minutes(base[b], m)
+        t0 = pd.Timestamp(out[str(b)]["t0"], unit="s")
+        rows = []
+        for i, n in bar_history(df):
+            if n not in names:
+                names.append(n)
+            rows.append([int((df.index[i] - t0) // pd.Timedelta(minutes=1)), names.index(n)])
+        if rows:
+            ev[str(m)] = rows
+    res = {"s": out}
+    if ev:
+        res["n"], res["e"] = names, ev
+    return res
 
 
 def write_intraday(frames: dict, folder: Path) -> int:
@@ -81,13 +117,37 @@ def write_intraday(frames: dict, folder: Path) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     for f in folder.glob("*.json"):  # 지난 실행의 파일 정리
         f.unlink()
+    # 분봉 9가지마다 신호를 계산하느라 종목당 0.2~0.3초 걸려서 CPU 수만큼 나눠 돌린다
+    from concurrent.futures import ProcessPoolExecutor
+    import os
+    items = list(frames.items())
     n = 0
-    for t, fr in frames.items():
-        p = intraday_payload(fr)
-        if p:
-            (folder / chart_name(t)).write_text(json.dumps(_clean(p), separators=(",", ":"), allow_nan=False), encoding="utf-8")
-            n += 1
+    workers = max(1, min(8, os.cpu_count() or 1))
+    if workers > 1 and len(items) > 20:
+        with ProcessPoolExecutor(workers) as ex:
+            results = ex.map(_intraday_job, items, chunksize=8)
+            for t, p in results:
+                n += _write_intraday_one(folder, t, p)
+    else:
+        for it in items:
+            n += _write_intraday_one(folder, *_intraday_job(it))
     return n
+
+
+def _intraday_job(item):
+    t, fr = item
+    try:
+        return t, intraday_payload(fr)
+    except Exception as e:  # 한 종목 문제로 전체가 멈추지 않게
+        print(f"  분봉 {t} 건너뜀: {e}")
+        return t, None
+
+
+def _write_intraday_one(folder: Path, t: str, p) -> int:
+    if not p:
+        return 0
+    (folder / chart_name(t)).write_text(json.dumps(_clean(p), separators=(",", ":"), allow_nan=False), encoding="utf-8")
+    return 1
 
 
 def chart_list(charts: dict, data: dict) -> dict:
