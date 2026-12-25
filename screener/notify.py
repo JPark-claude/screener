@@ -162,6 +162,25 @@ def send(token: str, chats: list[str], text: str) -> None:
             raise RuntimeError(f"텔레그램 오류: {res}")
 
 
+def rsi_alerts(data: dict, state: dict, site: str | None) -> list[str]:
+    """지수 ETF RSI가 새 구간(60·70·40·30)에 들어가면 한 번 알린다. 같은 구간에 머무는 동안은 다시 안 보냄."""
+    rows = data.get("rsi") or []
+    first = "rsi" not in state
+    last = state.setdefault("rsi", {})
+    lines = []
+    for r in rows:
+        prev = last.get(r["t"])
+        if r.get("code") and r["code"] != prev and not first:
+            lines.append(f"<b>{e(r['t'])}</b> {e(r['name'])} RSI <b>{r['rsi']:.1f}</b> → <b>{e(r['label'])}</b>"
+                         f"  (${r['p']:,.2f}, {r['chg']:+.2f}%)")
+        last[r["t"]] = r.get("code")  # 구간을 벗어나면 None으로 돌아가, 다시 들어오면 또 알린다
+    if not lines:
+        return []
+    live = " · 장중(미확정)" if data.get("session") == "장중" else ""
+    tail = [f'<a href="{e(site)}">홈페이지</a>'] if site else []
+    return chunk(f"<b>RSI 알림</b> · 일봉 RSI(14){live}", lines, tail)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="매수 신호 텔레그램 알림")
     p.add_argument("--data", default="results/latest.json")
@@ -203,6 +222,7 @@ def main(argv=None) -> int:
                     + (f'\n<a href="{e(site)}">홈페이지</a>' if site else ""))
     elif alerts:
         msgs += fmt_alerts(data, alerts, site)
+    msgs += rsi_alerts(data, state, site)
     if data.get("session") == "마감" and data["date"] not in state.get("summaries", []) and not first_run:
         msgs += fmt_summary(data, site)
         state.setdefault("summaries", []).append(data["date"])

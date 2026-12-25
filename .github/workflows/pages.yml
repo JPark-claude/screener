@@ -67,6 +67,7 @@ jobs:
           cp results/screen_*.html site/index.html
           cp results/screen_*.csv site/latest.csv
           cp results/lightweight-charts.js site/
+          cp results/rsi.json site/rsi.json
           cp -r results/c site/c
           cp results/alerts.json site/alerts.json 2>/dev/null || true
           touch site/.nojekyll

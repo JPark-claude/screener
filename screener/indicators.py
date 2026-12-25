@@ -38,3 +38,12 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
 def slope(s: pd.Series, n: int = 5) -> pd.Series:
     """n봉 전 대비 변화율(%). 이평선의 '상승각/하락각' 판단에 쓴다."""
     return (s / s.shift(n) - 1) * 100
+
+
+def rsi(close: pd.Series, n: int = 14) -> pd.Series:
+    """RSI (Wilder 방식, 기본 14일)."""
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, min_periods=n, adjust=False).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, min_periods=n, adjust=False).mean()
+    rs = up / dn
+    return 100 - 100 / (1 + rs)

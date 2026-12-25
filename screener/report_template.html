@@ -117,6 +117,34 @@ th{font-size:13px;color:var(--mut);font-weight:500;border-bottom:2px solid var(-
 td.w{text-align:right}
 .fine{font-size:13px;color:var(--mut);max-width:70ch}
 svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+/* RSI 줄과 팝업 */
+.rsi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:4px 0 16px}
+.rc{border:1.5px solid var(--line);border-radius:6px;padding:8px 10px 9px;background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-height:44px}
+.rc .a{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:13px;color:var(--mut)}
+.rc .a b{font-size:15px;color:var(--ink);font-weight:800;font-stretch:110%}
+.rc .v,.rc .l,.rc .bar{display:block}
+.rc .v{font-size:26px;font-weight:800;font-stretch:115%;line-height:1.15;font-variant-numeric:tabular-nums}
+.rc .l{font-size:13px;font-weight:700;min-height:1.4em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rc .bar{position:relative;height:6px;border-radius:3px;margin-top:6px;background:linear-gradient(90deg,var(--blue) 0 30%,color-mix(in srgb,var(--blue) 35%,transparent) 30% 40%,var(--line) 40% 60%,color-mix(in srgb,var(--red) 35%,transparent) 60% 70%,var(--red) 70% 100%)}
+.rc .bar i{position:absolute;top:-4px;width:3px;height:14px;margin-left:-1.5px;background:var(--ink);border-radius:2px}
+.rc.ob1,.rc.ob2{border-color:var(--red)}.rc.os1,.rc.os2{border-color:var(--blue)}
+.rc.ob2{background:color-mix(in srgb,var(--red) 10%,transparent)}.rc.os2{background:color-mix(in srgb,var(--blue) 10%,transparent)}
+.rc.ob1 .l,.rc.ob2 .l,.rc.ob1 .v,.rc.ob2 .v{color:var(--red)}.rc.os1 .l,.rc.os2 .l,.rc.os1 .v,.rc.os2 .v{color:var(--blue)}
+@media(max-width:600px){.rsi{grid-template-columns:repeat(2,minmax(0,1fr))}}
+dialog.pop{border:0;border-top:8px solid var(--ink);border-radius:10px;padding:22px 22px 18px;width:min(460px,calc(100vw - 32px));background:var(--bg);color:var(--ink);box-shadow:0 18px 60px rgba(0,0,0,.35)}
+dialog.pop::backdrop{background:rgba(0,0,0,.45)}
+dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--blue)}
+.pop h3{margin:0 0 4px;font-size:22px;font-weight:800;font-stretch:108%}
+.pop .pi{border-top:1px solid var(--line);padding:12px 0}
+.pop .pi .h{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.pop .pi .h b{font-size:18px;font-weight:800}
+.pop .pi .h .v{font-size:24px;font-weight:800;font-stretch:115%}
+.pop .pi .lab{font-size:17px;font-weight:800;margin:2px 0}
+.pop .pi p{margin:2px 0 0;font-size:14px;color:var(--mut)}
+.pop .pi.ob1 .lab,.pop .pi.ob2 .lab,.pop .pi.ob1 .v,.pop .pi.ob2 .v{color:var(--red)}.pop .pi.os1 .lab,.pop .pi.os2 .lab,.pop .pi.os1 .v,.pop .pi.os2 .v{color:var(--blue)}
+.pop .btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:8px}
+.pop .btns button{min-height:44px;padding:0 18px;font:inherit;font-weight:700;border:2px solid var(--ink);border-radius:5px;background:none;color:var(--ink);cursor:pointer}
+.pop .btns button.main{background:var(--ink);color:var(--bg)}
 .cbox{margin-top:4px}
 .cbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.cbar .seg:last-child{margin-left:auto}
 .seg.sm{border-width:1.5px}.seg.sm button{font-size:14px;min-height:36px;padding:0 10px}
@@ -146,6 +174,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
 <body>
 <header class="band top"><div class="wrap">
   <div class="live" id="live"></div>
+  <div class="rsi" id="rsi" aria-label="지수 ETF 일봉 RSI(14)"></div>
   <p class="sub" id="meta">미국 증시 · 일봉 국면 스캔</p>
   <h1 id="title">결과를 불러오는 중입니다</h1>
   <p class="sub" id="lede"></p>
@@ -195,6 +224,7 @@ svg text{font:12px "Archivo","Noto Sans KR",sans-serif;fill:var(--mut);paint-ord
   <p class="fine" style="margin-top:18px">책의 차트 판단을 숫자로 옮긴 근사치이므로 신호가 나온 종목은 반드시 차트로 다시 확인하세요. 투자 판단과 책임은 본인에게 있습니다. 시세: Yahoo Finance 수정주가. 차트: <a href="https://www.tradingview.com/" rel="noopener">TradingView</a> Lightweight Charts. <a id="csv" href="latest.csv" hidden>전체 결과 CSV 받기</a></p>
 </div></section>
 
+<dialog class="pop" id="rsipop" aria-labelledby="rsipop-h"></dialog>
 <script src="lightweight-charts.js"></script>
 <script type="application/json" id="data">__DATA__</script>
 <script>
@@ -421,6 +451,58 @@ async function drawChartInner(box) {
     if (b.dataset.m) { markPref[b.dataset.m] = !markPref[b.dataset.m]; b.setAttribute('aria-pressed', markPref[b.dataset.m]); setMarks(); }
   });
 }
+
+/* RSI 팝업: VOO·QQQ·SOXX·IWM 일봉 RSI(14)가 60·70·40·30에 닿으면 */
+const RSI_TIP = {
+  ob2: 'RSI 70 이상. 보유분 일부를 익절해 수익을 지키세요.',
+  ob1: 'RSI 60 이상. 과열로 가는 중이니 추격 매수는 조심하세요.',
+  os1: 'RSI 40 이하. 매수 준비 구간, 흐름을 관찰하세요.',
+  os2: 'RSI 30 이하. 나눠서 분할매수를 고려할 자리입니다.',
+};
+let RSI = D.rsi || [], rsiGen = D.generated;
+const seenKey = r => `rsi-seen:${r.date}:${r.t}:${r.code}`;
+const store = {get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: k => { try { localStorage.setItem(k, '1'); } catch (_) {} }};
+function renderRsi() {
+  $('rsi').hidden = !RSI.length;
+  $('rsi').innerHTML = RSI.map(r => `<button class="rc ${r.code || ''}" data-rt="${esc(r.t)}" title="${esc(r.name)} 일봉 RSI(14)">
+    <span class="a"><b>${esc(r.t)}</b><span>${esc(r.name)}</span></span>
+    <span class="v">${r.rsi.toFixed(1)}</span>
+    <span class="l">${r.label ? esc(r.label) : '<span style="color:var(--mut);font-weight:500">중립</span>'}</span>
+    <span class="bar"><i style="left:${Math.max(0, Math.min(100, r.rsi))}%"></i></span></button>`).join('');
+}
+function showRsiPop(rows, manual) {
+  const dlg = $('rsipop');
+  if (!rows.length || !dlg.showModal) return;
+  const hot = rows.some(r => r.code && r.code.startsWith('ob')), cold = rows.some(r => r.code && r.code.startsWith('os'));
+  dlg.className = 'pop' + (hot && !cold ? ' ob' : cold && !hot ? ' os' : '');
+  const canNotify = 'Notification' in window && Notification.permission === 'default';
+  dlg.innerHTML = `<h3 id="rsipop-h">${manual ? '지수 ETF RSI' : 'RSI 알림'}</h3><p class="sub">일봉 RSI(14) · ${esc(rows[0].date)} ${D.session === '장중' ? '장중(미확정)' : '종가'} 기준</p>` +
+    rows.map(r => `<div class="pi ${r.code || ''}"><div class="h"><b>${esc(r.t)} <span class="sub" style="display:inline">${esc(r.name)}</span></b><span class="v num">${r.rsi.toFixed(1)}</span></div>
+      <div class="lab">${r.label ? esc(r.label) : '중립'}</div><p>${r.code ? esc(RSI_TIP[r.code]) : '30·40·60·70 어디에도 닿지 않았습니다.'} <span class="num">$${fmt(r.p)} (${r.chg > 0 ? '+' : ''}${r.chg.toFixed(2)}%)</span></p></div>`).join('') +
+    `<div class="btns">${canNotify ? '<button id="rsi-noti">브라우저 알림 켜기</button>' : ''}<button class="main" id="rsi-ok" autofocus>확인</button></div>`;
+  $('rsi-ok').onclick = () => { for (const r of rows) if (r.code) store.set(seenKey(r)); dlg.close(); };
+  if ($('rsi-noti')) $('rsi-noti').onclick = () => Notification.requestPermission().then(() => $('rsi-noti')?.remove());
+  if (!dlg.open) dlg.showModal();
+}
+/* 확인하지 않은 새 구간만 자동으로 띄운다 (확인하면 그날 같은 구간은 다시 안 뜸) */
+function checkRsi(fromPoll) {
+  const due = RSI.filter(r => r.code && !store.get(seenKey(r)));
+  if (!due.length) return;
+  showRsiPop(due, false);
+  if (fromPoll && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('RSI 알림', {body: due.map(r => `${r.t} ${r.rsi.toFixed(1)} → ${r.label}`).join('\n')}); } catch (_) {}
+  }
+}
+$('rsi').addEventListener('click', e => { if (e.target.closest('.rc')) showRsiPop(RSI, true); });
+renderRsi();
+setTimeout(() => checkRsi(false), 400);
+/* 열어 둔 페이지는 2분마다 새 RSI를 확인 (전체 페이지보다 훨씬 작은 rsi.json) */
+if (location.protocol.startsWith('http')) setInterval(async () => {
+  try {
+    const j = await (await fetch('rsi.json?t=' + Date.now(), {cache: 'no-store'})).json();
+    if (j.generated && j.generated !== rsiGen && Array.isArray(j.rsi)) { rsiGen = j.generated; RSI = j.rsi; renderRsi(); checkRsi(true); }
+  } catch (_) {}
+}, 120000);
 
 /* 머리말 */
 const S = D.stocks;

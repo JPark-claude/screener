@@ -23,6 +23,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import report
+from .rsi_alert import RSI_ETFS, rsi_rows
 from .signals import BUY, SELL, WARN, INFO, Config, analyze
 
 INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000"}
@@ -403,6 +404,12 @@ def run(args) -> pd.DataFrame:
             charts[sym] = (idx[sym], idx_res[sym]["history"])
             print(_summary_line(f"{name} ({sym})", idx_res[sym]))
 
+    # 지수 ETF RSI 구간 (홈페이지 팝업·텔레그램 알림)
+    rsi_px = fetch_prices(list(RSI_ETFS), args.years, args.csv_dir)
+    args._rsi = rsi_rows(rsi_px)
+    if args._rsi:
+        print("  RSI(14): " + " · ".join(f"{r['t']} {r['rsi']:.1f}" + (f" [{r['label']}]" if r["label"] else "") for r in args._rsi))
+
     sector_score: dict[str, int] = {}
     etf_rows = []
     if not args.no_sectors:
@@ -583,7 +590,10 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         ],
         "stocks": stocks,
         "legend": report.legend(cfg),
+        "rsi": getattr(args, "_rsi", []),
     }
+    # 열어 둔 페이지가 몇 분마다 확인하는 작은 RSI 파일
+    report.write_json({k: data[k] for k in ("date", "generated", "session", "rsi")}, Path(args.out) / "rsi.json")
     charts = getattr(args, "_charts", {})
     cdir = Path(args.out) / "c"
     if cdir.is_dir():  # 지난 실행의 차트 파일 정리 (이 폴더는 스캐너가 만든 것)
