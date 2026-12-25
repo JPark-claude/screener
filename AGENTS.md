@@ -27,6 +27,8 @@ screener/
   report.py            결과 JSON·차트 JSON(c/<티커>.json)·HTML 생성
   report_template.html 결과 웹페이지 템플릿 (지수 → 업종 보드 → 테마 ETF → 종목 목록, 필터·검색·차트)
   notify.py            텔레그램 알림 (새 매수 신호 + 장 마감 뒤 요약), 중복 방지 기록 alerts.json
+  rsi_alert.py         지수 ETF(VOO·QQQ·SOXX·IWM) 일봉 RSI(14) 구간: 70 과매수 부분 익절 · 60 과매수 주의 ·
+                       40 과매도 관찰 · 30 과매도 분할매수 (문구는 사용자 지정). 페이지 팝업·rsi.json·텔레그램에 쓰임
   static/lightweight-charts.js  차트 라이브러리 (페이지와 함께 배포)
   data/us_listings.csv 상장 목록 비상용 내장본
   data/sp500.csv       S&P 500 목록(GICS 섹터)
@@ -59,6 +61,8 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
   선택 변수(Variables): `ALERT_MIN_SCORE`(기본 5), `ALERT_SIGNALS`.
   **토큰·채팅 ID를 코드나 문서에 절대 적지 않는다.** 이 저장소는 공개 저장소다.
 - 알림 기록은 배포된 사이트의 `alerts.json`을 다음 실행이 내려받아 이어 쓴다.
+- 열어 둔 페이지는 2분마다 사이트의 `rsi.json`(작은 파일)을 확인해 새 RSI 구간이면 팝업을 띄운다.
+  브라우저는 Yahoo 시세를 직접 받을 수 없어서(CORS) RSI는 Actions가 계산해 올린 값이다.
 
 ## 지금까지 정한 규칙과 사용자 선호
 

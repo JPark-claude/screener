@@ -454,10 +454,10 @@ async function drawChartInner(box) {
 
 /* RSI 팝업: VOO·QQQ·SOXX·IWM 일봉 RSI(14)가 60·70·40·30에 닿으면 */
 const RSI_TIP = {
-  ob2: 'RSI 70 이상. 보유분 일부를 익절해 수익을 지키세요.',
-  ob1: 'RSI 60 이상. 과열로 가는 중이니 추격 매수는 조심하세요.',
-  os1: 'RSI 40 이하. 매수 준비 구간, 흐름을 관찰하세요.',
-  os2: 'RSI 30 이하. 나눠서 분할매수를 고려할 자리입니다.',
+  ob2: 'RSI 70 이상, 과매수 구간에 들어왔습니다.',
+  ob1: 'RSI 60 이상, 과매수에 가까워지는 구간입니다.',
+  os1: 'RSI 40 이하, 과매도에 가까워지는 구간입니다.',
+  os2: 'RSI 30 이하, 과매도 구간에 들어왔습니다.',
 };
 let RSI = D.rsi || [], rsiGen = D.generated;
 const seenKey = r => `rsi-seen:${r.date}:${r.t}:${r.code}`;
