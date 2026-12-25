@@ -80,4 +80,6 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
 - 장중에는 Yahoo의 미확정 오늘 봉이 들어간다(페이지에 '장중' 표시). 종가 확정 전 신호는 바뀔 수 있다.
 - GitHub 예약 실행은 몇 분~수십 분 늦을 수 있다. 지연은 버그가 아니다.
 - 마켓 데스크(https://jpark-claude.github.io, 저장소 `JPark-claude/JPark-claude.github.io`)는 별개 저장소다.
-  거기에도 `AGENTS.md`가 있다.
+  거기에도 `AGENTS.md`가 있다. 마켓 데스크의 '스크리너' 탭이 이 페이지를 iframe으로 띄우고, 홈의 RSI 칸이 `rsi.json`을 읽는다.
+  그래서 `rsi.json`의 형식(`date, generated, session, rsi[{t,name,rsi,code,label,p,chg,date}]`)을 바꾸면 마켓 데스크도 같이 고친다.
+  iframe 안에서는 이 페이지의 RSI 자동 팝업을 끈다(마켓 데스크가 띄움).
