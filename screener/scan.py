@@ -604,6 +604,7 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         for f in cdir.glob("*.json"):
             f.unlink()
     n = report.write_charts(charts, cdir)
+    report.write_json(report.chart_list(charts, data), cdir / "list.json")
     print(f"차트 파일 {n:,}개 저장: {cdir}")
     out = Path(args.out) / f"screen_{date.today():%Y%m%d}.html"
     report.copy_static(Path(args.out))

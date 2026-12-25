@@ -38,6 +38,28 @@ def chart_payload(df: pd.DataFrame, history=()) -> dict:
     }
 
 
+def chart_list(charts: dict, data: dict) -> dict:
+    """큰 차트의 종목 목록 (c/list.json). 신호 종목을 점수 순서대로 먼저, 그다음 지수·섹터·테마·구성종목."""
+    names = {x["t"]: x["n"] for x in data["stocks"]}
+    for t, n in (
+        [(x["sym"], x["name"]) for x in data["indexes"]]
+        + [(x["etf"], x["name"]) for x in data["themes"]]
+        + [(x["etf"], x["sector"]) for x in data["sectors"]]
+        + [(h["t"], h.get("n")) for x in data["themes"] for h in x["h"] if h.get("t")]
+    ):
+        names.setdefault(t, n)
+    items = []
+    for t in [*[t for t in names if t in charts], *[t for t in charts if t not in names]]:
+        c = charts[t][0]["Close"].dropna()
+        if len(c):
+            chg = round((float(c.iloc[-1]) / float(c.iloc[-2]) - 1) * 100, 2) if len(c) > 1 and c.iloc[-2] else None
+            items.append([t, names.get(t) or "", _r(c.iloc[-1]), chg])
+    return {
+        "date": data["date"], "generated": data["generated"], "session": data["session"],
+        "kinds": {x["name"]: x["kind"] for x in data["legend"]}, "items": items,
+    }
+
+
 def write_charts(charts: dict, folder: Path) -> int:
     """{티커: (df, history)} 를 folder/<티커>.json 으로 쓴다."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -100,6 +122,6 @@ STATIC = Path(__file__).with_name("static")
 
 
 def copy_static(folder: Path) -> None:
-    """차트 라이브러리를 결과 폴더에 복사한다 (인터넷 없이도 차트가 열리도록)."""
-    for f in STATIC.glob("*.js"):
+    """차트 라이브러리와 큰 차트 화면(chart.html)을 결과 폴더에 복사한다."""
+    for f in [*STATIC.glob("*.js"), *STATIC.glob("*.html")]:
         (folder / f.name).write_bytes(f.read_bytes())

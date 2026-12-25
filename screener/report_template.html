@@ -13,7 +13,7 @@
    COLOUR white or near-black ground, black ink, signal red for buy, sober blue for sell, one grey
    TYPE Archivo wide 800 for numerals and titles + Noto Sans KR for Hangul
    LAYOUT thick top rule, title with the finding, index strip, sector board full width, then the stock list; one column on phones */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#6b6b6b,#9b9b9b);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#f2c200,#ffd43b)}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#6b6b6b,#9b9b9b);--line:light-dark(#e2e2e2,#2b2b2b);--soft:light-dark(#f4f4f4,#181818);--red:light-dark(#e4002b,#ff4d61);--blue:light-dark(#1c55d6,#6d9bff);--c20:light-dark(#e8590c,#ff922b);--c60:light-dark(#2b8a3e,#51cf66);--c240:light-dark(#6741d9,#9775fa);--bb:light-dark(#f2c200,#ffd43b);--dr:light-dark(#0b7285,#3bc9db);--d0:var(--dr);--d1:light-dark(#c2255c,#f783ac);--d2:light-dark(#111,#f1f1f1);--d3:light-dark(#6741d9,#b197fc);--d4:light-dark(#d9480f,#ffa94d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
@@ -158,6 +158,14 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 @media(max-width:600px){.ctip{grid-template-rows:repeat(3,1.5em)}.ctip>div.ohlc{display:grid;grid-template-columns:repeat(3,max-content);gap:0 12px;grid-row:span 2}}
 .cv{position:relative;height:440px;touch-action:pan-y}
 .cv .empty{padding:40px 0}
+#syncpop p,#syncpop ol{font-size:15px;margin:8px 0}#syncpop ol{padding-left:1.3em}#syncpop li{margin:8px 0}#syncpop a{color:inherit;font-weight:700}#syncpop input{width:100%;font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1.5px solid var(--ink);border-radius:4px;background:var(--bg);color:var(--ink)}#syncpop .fine{font-size:13px}
+[hidden]{display:none!important}
+.dbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.dbar button,.dbar a{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:none;border:1.5px solid var(--ink);border-radius:4px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.dbar a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.dbar button[aria-pressed=true]{background:var(--dr);border-color:var(--dr);color:var(--bg)}
+.dbar .main{background:var(--ink);color:var(--bg)}
+#big{position:fixed;inset:0;z-index:50;background:var(--bg)}#big iframe{display:block;width:100%;height:100%;border:0}
 .key i.cdl{width:8px;height:12px;background:linear-gradient(90deg,var(--red) 50%,var(--blue) 50%)}
 .det .cbox{grid-column:1/-1}
 .card[data-i]{cursor:pointer}.card[data-i]:hover .hd b{text-decoration:underline}
@@ -228,14 +236,16 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 </div></section>
 
 <dialog class="pop" id="rsipop" aria-labelledby="rsipop-h"></dialog>
+<div id="big" hidden></div>
 <script src="lightweight-charts.js"></script>
+<script src="draw.js"></script>
 <script type="application/json" id="data">__DATA__</script>
 <script>
 {
 const D = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const KO = {'Information Technology':'정보기술','Financials':'금융','Health Care':'헬스케어','Consumer Discretionary':'임의소비재','Consumer Staples':'필수소비재','Industrials':'산업재','Energy':'에너지','Materials':'소재','Utilities':'유틸리티','Real Estate':'부동산','Communication Services':'커뮤니케이션','반도체':'반도체','태양광':'태양광','-':'기타'};
+const {KO} = DR;
 const ko = s => KO[s] || s;
 const fmt = (v, d = 2) => v == null ? '–' : Number(v).toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d});
 const sgn = v => (v > 0 ? '+' : '') + v;
@@ -296,7 +306,7 @@ const loadChart = t => {
   if (!CH.has(t)) CH.set(t, fetch('c/' + cname(t)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(e => { CH.delete(t); throw e; }));
   return CH.get(t);
 };
-const SHORT = {'매수2국면(힛트선 지지)': '매수2·힛트', '매수4국면 반등': '매수4 반등', '매수4국면 급락': '급락', '매수3국면 연속': '매수3 연속', '속임형 하락 후 반등': '속임형', '2060데드 단기매수': '데드매수', '기준선 돌파': '기준선 돌파', '기준선 상승각 탄생': '기준선↗', '기준선 하락각 전환': '기준선↘', '볼린저200 상한 돌파': 'BB상한', '볼린저200 하한 이탈': 'BB하한', '상한밴드 다지기': '다지기', '다지기 후 분출': '분출', '2060 갭회전 상승': '갭회전↑', '2060 갭회전 하락': '갭회전↓'};
+const {SHORT} = DR;
 const short = n => SHORT[n] || n.replace('국면', '');
 const FIRST20 = '첫 세력선 돌파';
 const KIND_OF = Object.fromEntries((D.legend || []).map(l => [l.name, l.kind]));
@@ -329,6 +339,7 @@ const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
   <div class="cbar"><div class="seg sm" role="group" aria-label="${esc(label)} 봉 종류">${PERIODS.map(([k, n]) => `<button data-p="${k}" aria-pressed="${k === periodPref}">${n}</button>`).join('')}</div>
   <div class="seg sm" role="group" aria-label="${esc(label)} 기간">${RANGES.map(([n, b]) => `<button data-r="${b}" aria-pressed="${b === rangeBy[periodPref]}">${n}</button>`).join('')}</div>
   <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-m="b" aria-pressed="${markPref.b}">매수 신호</button><button data-m="s" aria-pressed="${markPref.s}">매도·주의</button></div></div>
+  <div class="dbar"><button class="main" data-big="${esc(t)}">크게 보기·그리기</button><a href="${esc(DR.tvUrl(t))}" target="_blank" rel="noopener">트레이딩뷰</a><button class="sbtn">${DR.synced() ? '동기화 ✓' : '동기화'}</button></div>
   <div class="ctip num" aria-live="off"></div>
   <div class="cv" role="img" aria-label="${esc(label)} 일봉 차트. 끌어서 과거로 이동, 휠이나 두 손가락으로 확대"><p class="empty">차트를 불러오는 중…</p></div>
   <div class="key"><span><i class="cdl"></i>일봉</span><span><i style="background:var(--mut)"></i>5 생명선</span><span><i style="background:var(--c20)"></i>20 세력선</span><span><i style="background:var(--c60)"></i>60 수급선</span><span><i style="background:var(--c240)"></i>240 기준선</span><span class="pnote"></span><span><i style="background:var(--bb);height:6px"></i><span class="bbn">볼린저200</span></span><span><b style="color:var(--c20)">●</b> 첫 세력선 돌파</span><span><b class="buy">▲</b> 과거 매수 신호 <b class="sell">▼</b> 매도·주의</span></div>
@@ -446,6 +457,10 @@ async function drawChartInner(box) {
     tip.innerHTML = `<div class="ohlc"><span>${when}</span><span>시 ${pfmt(x.o)}</span><span>고 ${pfmt(x.h)}</span><span>저 ${pfmt(x.l)}</span><span>종 <b class="${cls(ch ?? 0)}">${pfmt(x.c)}${ch != null ? ` (${ch > 0 ? '+' : ''}${ch.toFixed(2)}%)` : ''}</b></span><span>거래량 ${vfmt(x.v)}</span></div><div><span class="ev">${ev || '&nbsp;'}</span></div>`;
   };
   apply(periodPref);
+  /* 큰 차트에서 그은 선을 여기에도 보여준다 (고치기는 큰 차트에서) */
+  DR.fixSplit(t, D1);
+  const V = DR.view({chart, series: cdl, bars: () => B, step: () => ({d: 1.4, w: 7, m: 30.44})[periodPref] * 86400, list: () => DR.list(t), fmt: pfmt, colors: Object.fromEntries(['bg', 'd0', 'd1', 'd2', 'd3', 'd4'].map(k => [k, colorOf(box, '--' + k)]))});
+  const off = DR.onChange(k => { if (LIVE.get(box) !== chart) off(); else if (k === t) V.update(); });
   chart.subscribeCrosshairMove(p => show(p && p.time != null ? idxOf[p.time] : null));
   box.querySelector('.cbar').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
@@ -454,6 +469,17 @@ async function drawChartInner(box) {
     if (b.dataset.m) { markPref[b.dataset.m] = !markPref[b.dataset.m]; b.setAttribute('aria-pressed', markPref[b.dataset.m]); setMarks(); }
   });
 }
+
+/* 큰 차트 화면: chart.html을 이 페이지 위에 꽉 채워 띄운다. 뒤로 가기로도 닫힌다 */
+const closeBig = () => { $('big').hidden = true; $('big').innerHTML = ''; document.documentElement.style.overflow = ''; DR.pause(false); };
+const openBig = t => {
+  const f = document.createElement('iframe'); f.title = '큰 차트'; f.src = 'chart.html?in=1&t=' + encodeURIComponent(t);
+  history.pushState({big: 1}, ''); DR.pause(true); $('big').replaceChildren(f); $('big').hidden = false; document.documentElement.style.overflow = 'hidden'; f.focus();
+};
+if (history.state?.big) history.replaceState(null, '');
+addEventListener('popstate', e => { if (!e.state?.big && !$('big').hidden) closeBig(); });
+addEventListener('message', e => { if (e.origin === location.origin && e.data === 'screener-close-big' && !$('big').hidden) history.back(); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-big]'); if (b) openBig(b.dataset.big); });
 
 /* RSI 팝업: VOO·QQQ·SOXX·IWM 일봉 RSI(14)가 60·70·40·30에 닿으면 */
 const RSI_TIP = {
@@ -534,7 +560,7 @@ if (D.generated) {
   paint(); setInterval(paint, 60000);
   /* 새 버전이 올라왔을 만한 때 페이지를 다시 읽는다 (보고 있을 때만, 차트를 열어 둔 동안은 미룸) */
   const loaded = Date.now(), every = 10 * 60000;
-  const maybeReload = () => { if (document.visibilityState === 'visible' && !LIVE.size && Date.now() - loaded > every && location.protocol.startsWith('http')) location.reload(); };
+  const maybeReload = () => { if (document.visibilityState === 'visible' && !LIVE.size && $('big').hidden && Date.now() - loaded > every && location.protocol.startsWith('http')) location.reload(); };
   setInterval(maybeReload, 60000); document.addEventListener('visibilitychange', maybeReload);
 }
 const ga = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c >= 0 && c < 11172 && c % 28 ? '이' : '가'); };

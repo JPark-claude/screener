@@ -60,3 +60,19 @@ def test_rsi_alert_once_per_zone():
     assert notify.rsi_alerts({"rsi": [row(55, None, None)]}, st, None) == []  # 구간 밖
     m = notify.rsi_alerts({"rsi": [row(38, "os1", "과매도 관찰")]}, st, None)
     assert len(m) == 1 and "과매도 관찰" in m[0] and "QQQ" in m[0]
+
+
+def test_chart_list_orders_signals_first_and_skips_missing():
+    import pandas as pd
+
+    from screener import report
+
+    df = pd.DataFrame({"Close": [100.0, 110.0]})
+    data = {
+        "date": "2026-12-24", "generated": "x", "session": "마감", "legend": [{"name": "매수1국면", "kind": "매수"}],
+        "stocks": [{"t": "BBB", "n": "비"}, {"t": "AAA", "n": "에이"}], "indexes": [{"sym": "^GSPC", "name": "S&P 500"}],
+        "themes": [{"etf": "SOXX", "name": "반도체", "h": [{"t": "없음", "n": "차트 없음"}]}], "sectors": [],
+    }
+    out = report.chart_list({"^GSPC": (df, ()), "SOXX": (df, ()), "AAA": (df, ()), "BBB": (df, ())}, data)
+    assert [x[0] for x in out["items"]] == ["BBB", "AAA", "^GSPC", "SOXX"]
+    assert out["items"][0] == ["BBB", "비", 110.0, 10.0]
