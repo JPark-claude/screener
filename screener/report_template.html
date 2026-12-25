@@ -158,6 +158,7 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 @media(max-width:600px){.ctip{grid-template-rows:repeat(3,1.5em)}.ctip>div.ohlc{display:grid;grid-template-columns:repeat(3,max-content);gap:0 12px;grid-row:span 2}}
 .cv{position:relative;height:440px;touch-action:pan-y}
 .cv .empty{padding:40px 0}
+#syncpop p,#syncpop ol{font-size:15px;margin:8px 0}#syncpop ol{padding-left:1.3em}#syncpop li{margin:8px 0}#syncpop a{color:inherit;font-weight:700}#syncpop input{width:100%;font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1.5px solid var(--ink);border-radius:4px;background:var(--bg);color:var(--ink)}#syncpop .fine{font-size:13px}
 .dbar[hidden],.dbar [hidden]{display:none!important}
 .dbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 .dbar button,.dbar a{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:none;border:1.5px solid var(--ink);border-radius:4px;cursor:pointer;text-decoration:none;white-space:nowrap}
@@ -240,6 +241,7 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 </div></section>
 
 <dialog class="pop" id="rsipop" aria-labelledby="rsipop-h"></dialog>
+<dialog class="pop" id="syncpop" aria-labelledby="syncpop-h"></dialog>
 <script src="lightweight-charts.js"></script>
 <script type="application/json" id="data">__DATA__</script>
 <script>
@@ -336,13 +338,15 @@ const ymd = s => { const d = new Date(s * 1000); return `${d.getUTCFullYear()}-$
 const vfmt = v => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(v);
 const pfmt = v => v == null ? '–' : v >= 1000 ? Math.round(v).toLocaleString('en-US') : v.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 4 : 2});
 
-/* ── 그리기: 추세선·수평선·메모. 종목별로 이 브라우저(localStorage)에만 저장한다 ──
+/* ── 그리기: 추세선·수평선·메모. 종목별로 이 브라우저(localStorage)에 저장하고, 동기화를 켜면 기기끼리 맞춘다 ──
    모양: {k:'t', a:{t,p}, b:{t,p}, x:오른쪽 연장} · {k:'h', p} · {k:'n', a:{t,p}, s:글}. t는 그날 0시(UTC, 초), p는 가격.
    r:{t,c}는 그린 때의 확정 종가. 나중에 주식분할로 과거 시세가 통째로 바뀌면 이 값으로 선의 가격을 맞춘다 */
 const DRAWS = new Map(), REDRAW = new Map();
 const dkey = t => 'screener-draw:' + t;
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const loadDraws = t => {
-  if (!DRAWS.has(t)) { let a = []; try { a = JSON.parse(localStorage.getItem(dkey(t)) || '[]'); } catch (_) {} DRAWS.set(t, Array.isArray(a) ? a : []); }
+  if (!DRAWS.has(t)) { let a = []; try { a = JSON.parse(localStorage.getItem(dkey(t)) || '[]'); } catch (_) {} if (!Array.isArray(a)) a = []; DRAWS.set(t, a);
+    if (a.some(s => !s.i)) { for (const s of a) if (!s.i) { s.i = newId(); s.u = 1; } saveDraws(t); }  /* 동기화 전에 그은 선 */ }
   return DRAWS.get(t);
 };
 const saveDraws = t => {
@@ -352,6 +356,111 @@ const saveDraws = t => {
 const redraw = t => { for (const [el, [k, f]] of REDRAW) { if (!LIVE.has(el)) REDRAW.delete(el); else if (k === t) f(); } };
 /* 다른 탭에서 고친 선도 바로 보이게 */
 addEventListener('storage', e => { if (e.key && e.key.startsWith('screener-draw:')) { const t = e.key.slice(14); DRAWS.delete(t); redraw(t); } });
+
+/* ── 기기 간 동기화 (선택) ──
+   사용자가 연결한 GitHub 계정의 비밀 Gist 하나(screener-draw.json)에 모든 종목의 선을 모은다.
+   {v:1, d:{티커:[선…]}, x:{지운 선 id: 지운 시각}}. 선마다 i(id)·u(고친 시각, ms)가 있어 최근 것이 이기고, 지운 기록이 더 새로우면 지운다.
+   토큰은 이 브라우저의 localStorage에만 두고 api.github.com 말고는 보내지 않는다 */
+const SK = 'screener-sync', XK = 'screener-gone', GF = 'screener-draw.json';
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
+const okDraw = s => s && typeof s === 'object' && s.i && ((s.k === 'h' && isFinite(s.p)) || (s.k === 't' && s.a && s.b) || (s.k === 'n' && s.a && typeof s.s === 'string'));
+const bury = arr => { const x = lsGet(XK, {}); for (const s of arr) if (s.i) x[s.i] = Math.max(Date.now(), (s.u || 0) + 1); lsSet(XK, x); };
+let syncState = {msg: '', bad: false}, syncing = null, again = false, syncTimer = 0;
+const gh = async (path, opt = {}) => {
+  const r = await fetch('https://api.github.com' + path, {cache: 'no-store', ...opt, headers: {Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + (lsGet(SK, {}).token || '')}});
+  if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+};
+const findGist = async () => {
+  let hit = null;
+  for (let p = 1; p <= 10; p++) { const l = await gh('/gists?per_page=100&page=' + p); for (const g of l) if (g.files[GF] && (!hit || g.created_at < hit.created_at)) hit = g; if (l.length < 100) break; }
+  return hit && hit.id;
+};
+const parseGist = g => {
+  const f = g.files && g.files[GF]; if (!f) return {d: {}, x: {}};
+  if (f.truncated) throw new Error('저장 파일이 너무 큽니다');
+  let j; try { j = JSON.parse(f.content); } catch (_) { throw new Error('저장 파일을 읽을 수 없습니다'); }
+  return {d: j.d || {}, x: j.x || {}};
+};
+/* 양쪽을 합쳐 이 기기에 반영하고, 합친 결과를 돌려준다. 쓰고 있는 선 객체는 그대로 두고 값만 바꾼다 */
+const mergeDraws = R => {
+  const x = lsGet(XK, {}), old = Date.now() - 400 * 864e5;
+  for (const [i, u] of Object.entries(R.x)) x[i] = Math.max(x[i] || 0, u);
+  for (const i in x) if (x[i] < old) delete x[i];
+  lsSet(XK, x);
+  const keys = new Set(Object.keys(R.d)), out = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('screener-draw:')) keys.add(k.slice(14)); } } catch (_) {}
+  for (const k of DRAWS.keys()) keys.add(k);
+  for (const t of [...keys].sort()) {
+    const L = loadDraws(t), before = JSON.stringify(L), by = new Map(L.map(s => [s.i, s]));
+    for (const s of (Array.isArray(R.d[t]) ? R.d[t] : []).filter(okDraw)) { const m = by.get(s.i); if (!m) { L.push(s); by.set(s.i, s); } else if ((s.u || 0) > (m.u || 0)) Object.assign(m, s); }
+    for (let i = L.length - 1; i >= 0; i--) if ((x[L[i].i] || 0) >= (L[i].u || 0)) L.splice(i, 1);
+    L.sort((a, b) => a.i < b.i ? -1 : a.i > b.i ? 1 : 0);
+    if (JSON.stringify(L) !== before) { saveDraws(t); redraw(t); }
+    if (L.length) out[t] = L;
+  }
+  return {v: 1, d: out, x};
+};
+const canon = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(q => [q, v[q]])) : v);
+const setSync = (msg, bad = false) => { syncState = {msg, bad}; paintSync(); };
+async function syncOnce() {
+  const tok = lsGet(SK, {}).token, same = () => lsGet(SK, {}).token === tok;  // 도중에 연결을 끊으면 멈춘다
+  let id = lsGet(SK, {}).gid, g = null;
+  if (id) { try { g = await gh('/gists/' + id); } catch (e) { if (e.status !== 404) throw e; id = null; } }
+  if (!id) { id = await findGist(); if (id) g = await gh('/gists/' + id); }
+  if (!same()) return;
+  const R = g ? parseGist(g) : {d: {}, x: {}}, M = mergeDraws(R), body = f => JSON.stringify({...f, files: {[GF]: {content: JSON.stringify(M)}}});
+  if (!g) id = (await gh('/gists', {method: 'POST', body: body({description: '스크리너 차트에 그은 선 (자동 저장)', public: false})})).id;
+  else if (canon({v: 1, d: R.d, x: R.x}) !== canon(M)) await gh('/gists/' + id, {method: 'PATCH', body: body({})});
+  if (same()) lsSet(SK, {token: tok, gid: id});
+}
+function sync() {
+  if (!lsGet(SK, {}).token) return Promise.resolve(false);
+  if (syncing) { again = true; return syncing; }
+  clearTimeout(syncTimer);
+  syncing = syncOnce().then(() => { if (lsGet(SK, {}).token) { const d = new Date(); setSync(`맞춤 완료 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`); } return true; }, e => {
+    setSync(e.status === 401 ? '토큰이 맞지 않거나 만료됐습니다. 새 토큰을 넣어 주세요.' : e.status === 403 || e.status === 404 ? '토큰에 Gists 쓰기 권한이 없거나 잠시 제한됐습니다.' : e.status || e instanceof TypeError ? '지금은 연결되지 않습니다. 선은 이 기기에 남아 있고, 연결되면 다시 맞춥니다.' : e.message, true); return false;
+  }).finally(() => { syncing = null; if (again) { again = false; syncSoon(); } });
+  return syncing;
+}
+const syncSoon = () => { if (!lsGet(SK, {}).token) return; clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); };
+/* 열 때, 화면으로 돌아올 때, 보고 있는 동안 1분마다 맞춘다. 화면을 떠날 때 아직 안 올린 것이 있으면 바로 올린다 */
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); else if (syncTimer) sync(); });
+setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 60000);
+
+const TOKEN_URL = 'https://github.com/settings/personal-access-tokens/new?name=screener-draw&description=' + encodeURIComponent('스크리너 차트 선 동기화') + '&expires_in=none&gists=write';
+function paintSync() {
+  const on = !!lsGet(SK, {}).token;
+  for (const b of document.querySelectorAll('.sbtn')) { b.textContent = on ? (syncState.bad ? '동기화 !' : '동기화 ✓') : '동기화'; }
+  const m = $('syncpop').querySelector('.smsg'); if (m) { m.textContent = syncState.msg; m.classList.toggle('buy', syncState.bad); }
+}
+function openSync() {
+  const d = $('syncpop'), on = !!lsGet(SK, {}).token;
+  d.innerHTML = `<h3 id="syncpop-h">기기 간 동기화</h3>` + (on
+    ? `<p>이 기기는 연결돼 있습니다. 다른 기기에서도 같은 토큰을 넣으면 선이 함께 보입니다.</p><p class="smsg num" aria-live="polite"></p><div class="btns"><button data-s="off">연결 끊기</button><button data-s="now">지금 맞추기</button><button class="main" data-s="x">닫기</button></div>`
+    : `<p>그은 선을 내 GitHub의 비밀 Gist에 저장해 기기끼리 맞춥니다. 기기마다 한 번만 하면 됩니다.</p>
+      <ol><li><a href="${esc(TOKEN_URL)}" target="_blank" rel="noopener">GitHub에서 토큰 만들기</a><br>권한은 Gists 쓰기 하나만 필요합니다. 맨 아래 Generate token을 누르고 복사하세요.</li><li>복사한 토큰을 아래에 붙여 넣으세요. 다른 기기에도 같은 토큰을 씁니다.</li></ol>
+      <form><input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="GitHub 토큰" placeholder="github_pat_…"><p class="smsg" aria-live="polite"></p><div class="btns"><button type="button" data-s="x">닫기</button><button class="main">연결</button></div></form>
+      <p class="fine">토큰은 이 브라우저에만 보관되고 GitHub에만 보냅니다. 비밀번호처럼 다루고 채팅에는 붙이지 마세요.</p>`);
+  if (!on) syncState = {msg: '', bad: false};
+  paintSync(); if (!d.open) d.showModal();
+}
+$('syncpop').addEventListener('submit', async e => {
+  e.preventDefault(); const v = e.target.querySelector('input').value.trim(); if (!v) return;
+  if (!/^(github_pat_|ghp_)\w+$/.test(v)) { setSync('github_pat_ 로 시작하는 토큰을 넣어 주세요.', true); return; }
+  if (!lsSet(SK, {token: v})) { setSync('이 브라우저에는 저장할 수 없습니다.', true); return; }
+  setSync('연결하는 중…');
+  if (await sync()) openSync(); else { try { localStorage.removeItem(SK); } catch (_) {} paintSync(); }
+});
+$('syncpop').addEventListener('click', e => {
+  const a = e.target.closest('[data-s]')?.dataset.s; if (!a) return;
+  if (a === 'x') $('syncpop').close();
+  if (a === 'now') { setSync('맞추는 중…'); sync(); }
+  if (a === 'off') { try { localStorage.removeItem(SK); } catch (_) {} clearTimeout(syncTimer); openSync(); }
+});
+document.addEventListener('click', e => { if (e.target.closest('.sbtn')) openSync(); });
+sync();
 
 /* 트레이딩뷰 주소: 야후식 티커를 트레이딩뷰식으로 바꾼다 */
 const TV_IDX = {'^GSPC': 'SP:SPX', '^IXIC': 'NASDAQ:IXIC', '^RUT': 'TVC:RUT'};
@@ -377,9 +486,9 @@ function setupDraw(box, t, chart, cdl, cv, D1, bars, col) {
     const c = s.r && close.get(s.r.t); if (!c || !s.r.c) continue;
     const q = c / s.r.c; if (Math.abs(q - 1) < .15) continue;
     for (const o of [s, s.a, s.b]) if (o && o.p != null) o.p *= q;
-    s.r.c = c; fixed = true;
+    s.r.c = c; s.u = Date.now(); fixed = true;
   }
-  if (fixed) saveDraws(t);
+  if (fixed) { saveDraws(t); syncSoon(); }
 
   /* 날짜 ↔ 화면. 주봉·월봉에서는 그 날짜가 든 봉에 붙이고, 마지막 봉 뒤(미래)는 평균 간격으로 잇는다 */
   const step = () => ({d: 1.4, w: 7, m: 30.44})[periodPref] * 86400;
@@ -436,7 +545,7 @@ function setupDraw(box, t, chart, cdl, cv, D1, bars, col) {
   };
   const view = {zOrder: () => 'top', renderer: () => ({draw: target => target.useMediaCoordinateSpace(({context: c, mediaSize}) => { c.save(); paint(c, mediaSize.width); c.restore(); })})};
   cdl.attachPrimitive({attached: p => { req = p.requestUpdate; }, detached: () => { req = () => {}; }, updateAllViews() {}, paneViews: () => [view]});
-  REDRAW.set(box, [t, () => { if (sel && !list().includes(sel)) sel = null; ui(); req(); }]);
+  REDRAW.set(box, [t, () => { if (sel && !list().includes(sel)) { sel = null; if (act && act.m !== 'new') act = null; } ui(); req(); }]);
 
   /* 누른 곳에 있는 선 찾기 */
   const hit = (x, y, r) => {
@@ -467,8 +576,8 @@ function setupDraw(box, t, chart, cdl, cv, D1, bars, col) {
     hint.hidden = !on;
     hint.textContent = msg || (pend ? '메모를 적고 저장하세요.' : tool ? HINT[tool] : sel ? '끌면 옮겨집니다.' + (sel.k === 't' ? ' 양 끝 동그라미를 끌면 각도가 바뀝니다.' : '') : list().length ? '도구를 고르거나, 그어 둔 선을 눌러 고치세요.' : '도구를 고르세요.');
   };
-  const save = () => { const ok = saveDraws(t); redraw(t); if (!ok) ui('이 브라우저에 저장하지 못했습니다. 페이지를 닫으면 선이 사라집니다.'); };
-  const add = s => { s.r = {t: ref.t, c: ref.c}; list().push(s); sel = s; tool = null; save(); };
+  const save = s => { if (s) s.u = Math.max(Date.now(), (s.u || 0) + 1); syncSoon(); const ok = saveDraws(t); redraw(t); if (!ok) ui('이 브라우저에 저장하지 못했습니다. 페이지를 닫으면 선이 사라집니다.'); };
+  const add = s => { s.r = {t: ref.t, c: ref.c}; s.i = newId(); list().push(s); sel = s; tool = null; save(s); };
 
   /* 손가락·마우스: 도구를 골랐거나 선을 잡았을 때만 가로채고, 나머지는 차트 이동·확대에 맡긴다 */
   const down = (x, y, touch) => {
@@ -498,7 +607,7 @@ function setupDraw(box, t, chart, cdl, cv, D1, bars, col) {
   };
   const up = () => {
     if (!act) return; const {m, moved} = act; act = null;
-    if (m !== 'new') { if (moved) save(); return; }
+    if (m !== 'new') { if (moved) save(sel); return; }
     const s = tmp;
     if (s.k === 'n') { pend = s; inp.value = ''; ui(); inp.focus(); req(); return; }
     tmp = null;
@@ -520,20 +629,20 @@ function setupDraw(box, t, chart, cdl, cv, D1, bars, col) {
 
   const endMemo = ok => {
     const s = pend, v = inp.value.trim().slice(0, 40); pend = null; tmp = null; inp.blur();
-    if (ok && v) { s.s = v; if (list().includes(s)) { sel = s; save(); } else add(s); } else { ui(); req(); }
+    if (ok && v) { s.s = v; if (list().includes(s)) { sel = s; save(s); } else add(s); } else { ui(); req(); }
   };
   inp.addEventListener('keydown', e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); endMemo(true); } if (e.key === 'Escape') endMemo(false); });
   box.querySelector('.dbtn').addEventListener('click', () => { on = !on; tool = sel = pend = tmp = null; ui(); req(); });
   let sure = 0;
   bar.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || b.classList.contains('dbtn')) return;
+    const b = e.target.closest('button'); if (!b || b.matches('.dbtn, .sbtn')) return;
     const a = b.dataset.a, all = bar.querySelector('[data-a=all]');
     if (a !== 'all') { sure = 0; all.textContent = '전체 지우기'; }
     if (b.dataset.t) { tool = tool === b.dataset.t ? null : b.dataset.t; sel = pend = tmp = null; ui(); req(); }
-    else if (a === 'ext') { sel.x = !sel.x; save(); }
+    else if (a === 'ext') { sel.x = !sel.x; save(sel); }
     else if (a === 'edit') { pend = sel; inp.value = sel.s; ui(); inp.focus(); }
-    else if (a === 'del') { pend = null; list().splice(list().indexOf(sel), 1); sel = null; save(); }
-    else if (a === 'all') { if (!sure) { sure = 1; b.textContent = '정말 지울까요?'; setTimeout(() => { sure = 0; b.textContent = '전체 지우기'; }, 4000); return; } sure = 0; b.textContent = '전체 지우기'; list().length = 0; save(); }
+    else if (a === 'del') { pend = null; bury([sel]); list().splice(list().indexOf(sel), 1); sel = null; save(); }
+    else if (a === 'all') { if (!sure) { sure = 1; b.textContent = '정말 지울까요?'; setTimeout(() => { sure = 0; b.textContent = '전체 지우기'; }, 4000); return; } sure = 0; b.textContent = '전체 지우기'; bury(list()); list().length = 0; save(); }
     else if (a === 'ok') endMemo(true);
     else if (a === 'no') endMemo(false);
   });
@@ -545,7 +654,7 @@ const chartBox = (t, label) => `<div class="cbox" data-chart="${esc(t)}">
   <div class="cbar"><div class="seg sm" role="group" aria-label="${esc(label)} 봉 종류">${PERIODS.map(([k, n]) => `<button data-p="${k}" aria-pressed="${k === periodPref}">${n}</button>`).join('')}</div>
   <div class="seg sm" role="group" aria-label="${esc(label)} 기간">${RANGES.map(([n, b]) => `<button data-r="${b}" aria-pressed="${b === rangeBy[periodPref]}">${n}</button>`).join('')}</div>
   <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-m="b" aria-pressed="${markPref.b}">매수 신호</button><button data-m="s" aria-pressed="${markPref.s}">매도·주의</button></div></div>
-  <div class="dbar" hidden><button class="dbtn" aria-pressed="false">그리기</button><a href="${esc(tvUrl(t))}" target="_blank" rel="noopener">트레이딩뷰로 열기</a>
+  <div class="dbar" hidden><button class="dbtn" aria-pressed="false">그리기</button><a href="${esc(tvUrl(t))}" target="_blank" rel="noopener">트레이딩뷰로 열기</a><button class="sbtn">${lsGet(SK, {}).token ? '동기화 ✓' : '동기화'}</button>
   <div class="dtools" role="group" aria-label="그리기 도구" hidden><button data-t="t" aria-pressed="false">추세선</button><button data-t="h" aria-pressed="false">수평선</button><button data-t="n" aria-pressed="false">메모</button></div>
   <div class="dctx" hidden><button data-a="ext" aria-pressed="false">오른쪽 연장</button><button data-a="edit">글 고치기</button><button data-a="del">지우기</button><button data-a="all">전체 지우기</button></div>
   <div class="dmemo" hidden><input type="text" maxlength="40" aria-label="메모 내용" placeholder="예: 실적 발표 후 지지"><button data-a="ok">저장</button><button data-a="no">취소</button></div>
