@@ -32,6 +32,8 @@ screener/
   static/lightweight-charts.js  차트 라이브러리 (페이지와 함께 배포)
   static/chart.html    큰 차트 화면 (그리기·보조지표·종목 목록·메모). c/list.json(종목 목록)과 c/<티커>.json을 읽음
   static/draw.js       그리기·저장·동기화 공용 코드
+  static/intraday.js   분봉 공용 코드(window.IN). c/i/<티커>.json(1분 2거래일·5분 20거래일·60분 1년, 정수 압축)을 읽어
+                       3·10·15·30·120·240분으로 묶는다. 시각은 거래소 현지 시각을 UTC처럼 넣은 초. 파일은 scan.py fetch_intraday·report.write_intraday
   data/us_listings.csv 상장 목록 비상용 내장본
   data/sp500.csv       S&P 500 목록(GICS 섹터)
   data/theme_etfs.csv  세부 섹터·테마 ETF 58개 (그룹,티커,이름) — 여기서 더하거나 뺌

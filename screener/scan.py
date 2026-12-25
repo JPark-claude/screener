@@ -312,6 +312,58 @@ def yahoo_symbol(sym: str) -> str:
     return sym.replace(".", "-")  # BRK.B → BRK-B
 
 
+# 분봉 시각을 맞출 거래소 시간대 (야후 접미사). 없으면 미국 동부
+EX_TZ = {"KS": "Asia/Seoul", "KQ": "Asia/Seoul", "T": "Asia/Tokyo", "HK": "Asia/Hong_Kong", "TW": "Asia/Taipei", "TWO": "Asia/Taipei",
+         "SS": "Asia/Shanghai", "SZ": "Asia/Shanghai", "TO": "America/Toronto", "V": "America/Toronto", "L": "Europe/London",
+         "DE": "Europe/Berlin", "PA": "Europe/Paris", "AS": "Europe/Amsterdam", "BR": "Europe/Brussels", "SW": "Europe/Zurich",
+         "MI": "Europe/Rome", "AX": "Australia/Sydney", "ST": "Europe/Stockholm", "CO": "Europe/Copenhagen", "HE": "Europe/Helsinki",
+         "OL": "Europe/Oslo", "MC": "Europe/Madrid", "TA": "Asia/Jerusalem"}
+
+
+def intraday_symbol(t: str) -> tuple[str, str]:
+    """차트 티커 → (야후 심볼, 시간대). 7203.T·005930.KS 같은 해외 코드는 그대로, BRK.B 같은 미국 종목은 BRK-B"""
+    head, _, suf = t.rpartition(".")
+    if head and (suf in EX_TZ or head.isdigit()):
+        return t, EX_TZ.get(suf, "America/New_York")
+    return yahoo_symbol(t), "America/New_York"
+
+
+def fetch_intraday(tickers: list[str], batch: int = 100) -> dict[str, dict]:
+    """분봉(1·5·60분, 정규장만)을 묶음으로 받는다. {티커: {1: df, 5: df, 60: df}}. 시각은 거래소 현지 시각(tz 없음)."""
+    try:
+        import yfinance as yf
+    except ImportError:
+        return {}
+    sym = {t: intraday_symbol(t) for t in tickers}
+    out: dict[str, dict] = {}
+    for m, per in [(1, "5d"), (5, "1mo"), (60, "1y")]:
+        ys = sorted({v[0] for v in sym.values()})
+        got = {}
+        for i in range(0, len(ys), batch):
+            part = ys[i : i + batch]
+            try:
+                raw = yf.download(part, period=per, interval=f"{m}m", progress=False, group_by="ticker",
+                                  threads=True, auto_adjust=True, prepost=False)
+            except Exception:
+                continue
+            for y in part:
+                try:
+                    df = raw[y] if isinstance(raw.columns, pd.MultiIndex) else raw
+                except KeyError:
+                    continue
+                df = df[COLS].dropna(subset=["Close"])
+                if len(df):
+                    got[y] = df
+        for t, (y, tz) in sym.items():
+            df = got.get(y)
+            if df is None:
+                continue
+            idx = df.index
+            idx = idx.tz_convert(tz).tz_localize(None) if idx.tz is not None else idx
+            out.setdefault(t, {})[m] = df.set_axis(idx)
+    return out
+
+
 def _clean(df: pd.DataFrame | None) -> pd.DataFrame | None:
     if df is None or df.empty:
         return None
@@ -604,6 +656,10 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         for f in cdir.glob("*.json"):
             f.unlink()
     n = report.write_charts(charts, cdir)
+    if not args.csv_dir and not getattr(args, "no_intraday", False):
+        t0 = time.time()
+        ni = report.write_intraday(fetch_intraday(list(charts)), cdir / "i")
+        print(f"분봉 파일 {ni:,}개 저장: {cdir / 'i'} ({time.time() - t0:.0f}초)")
     report.write_json(report.chart_list(charts, data), cdir / "list.json")
     print(f"차트 파일 {n:,}개 저장: {cdir}")
     out = Path(args.out) / f"screen_{date.today():%Y%m%d}.html"
@@ -634,6 +690,7 @@ def main(argv=None):
     p.add_argument("--theme-file", help="테마 ETF 목록 CSV (그룹,티커,이름). 기본: screener/data/theme_etfs.csv")
     p.add_argument("--csv-dir", help="CSV 폴더로 오프라인 실행")
     p.add_argument("--min-coverage", type=float, default=0.5, help="시세를 받은 비율이 이보다 낮으면 실패로 끝냄")
+    p.add_argument("--no-intraday", action="store_true", help="분봉(1~240분) 차트 데이터를 받지 않음")
     p.add_argument("--no-html", action="store_true", help="웹페이지(HTML) 만들지 않기")
     p.add_argument("--show", type=int, default=30)
     p.add_argument("--out", default="results")

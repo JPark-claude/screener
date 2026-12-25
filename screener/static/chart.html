@@ -32,6 +32,8 @@ button{background:none;border:0;cursor:pointer;border-radius:5px}
 .bar button{flex:none;min-height:44px;padding:0 12px;font-size:15px;font-weight:500;white-space:nowrap}
 .bar button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:700}
 .bar i{flex:none;width:1px;height:22px;background:var(--line)}
+.bar select{flex:none;min-height:44px;padding:0 8px 0 12px;font:inherit;font-size:15px;font-weight:500;color:var(--ink);background:none;border:0;border-radius:5px;cursor:pointer}
+.bar select.on{background:var(--ink);color:var(--bg);font-weight:700}.bar select option{background:var(--bg);color:var(--ink)}
 .acts button{border:1.5px solid var(--ink)}
 .open{display:none}
 #back{width:44px;height:44px;display:grid;place-items:center;margin-left:-8px;margin-right:-10px}#back svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}#back:hover{background:var(--soft)}
@@ -128,6 +130,7 @@ dialog.pop{border:0;border-top:8px solid var(--ink);border-radius:10px;padding:2
 
 <script src="lightweight-charts5.js"></script>
 <script src="draw.js"></script>
+<script src="intraday.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id), LW = window.LightweightCharts;
@@ -142,7 +145,10 @@ const Q = new URLSearchParams(location.search), FIRST20 = '첫 세력선 돌파'
 const KEY = 'screener-big';
 let st = null; try { st = JSON.parse(localStorage.getItem(KEY)); } catch (_) {}
 st = {per: 'd', q: 0, w: 2, ...st, ind: {ma: true, bb: true, vol: true, rsi: true, macd: false, rs: !phone.matches, sb: true, ss: false, ...st?.ind}};
-st.t = Q.get('t') || (/^[^/]{1,20}$/.test(st.t || '') ? st.t : '^GSPC'); if (!['d', 'w', 'm'].includes(st.per)) st.per = 'd';
+st.t = Q.get('t') || (/^[^/]{1,20}$/.test(st.t || '') ? st.t : '^GSPC'); if (!['d', 'w', 'm', ...IN.MINS.map(m => 'i' + m)].includes(st.per)) st.per = 'd';
+/* 분봉(i1·i3·…·i240): c/i/<티커>.json (1·5·60분봉을 받아 묶는다) */
+const isI = p => p[0] === 'i';
+let IJ = null;
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (_) {} };
 const list = () => DR.list(st.t);
 
@@ -180,8 +186,8 @@ function build(keepView) {
   const old = keepView && chart ? ts.getVisibleLogicalRange() : null;
   if (chart) chart.remove();
   C = Object.fromEntries(['bg', 'ink', 'mut', 'line', 'red', 'blue', 'c20', 'c60', 'c240', 'bb', 'd0', 'd1', 'd2', 'd3', 'd4'].map(k => [k, col('--' + k)]));
-  B = group(D1, st.per); at0 = Object.fromEntries(B.map((x, i) => [x.t, i]));
-  chart = LW.createChart(cv, {autoSize: true, layout: {background: {type: 'solid', color: C.bg}, textColor: C.mut, fontFamily: 'Archivo, "Noto Sans KR", sans-serif', fontSize: 12, panes: {separatorColor: C.line, separatorHoverColor: al(C.d0, .2)}}, grid: {vertLines: {color: al(C.line, .5)}, horzLines: {color: al(C.line, .8)}}, crosshair: {mode: 0}, rightPriceScale: {borderVisible: false, scaleMargins: {top: phone.matches ? .16 : .12, bottom: st.ind.vol ? .2 : .06}}, timeScale: {borderColor: C.line, minBarSpacing: .5, tickMarkFormatter: (s, k) => { const d = new Date(s * 1000); return k === 0 ? d.getUTCFullYear() + '' : k === 1 ? d.getUTCMonth() + 1 + '월' : `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; }}, localization: {timeFormatter: ymd, priceFormatter: pf}});
+  B = isI(st.per) ? IN.bars(IJ, +st.per.slice(1)).map(x => ({...x})) : group(D1, st.per); at0 = Object.fromEntries(B.map((x, i) => [x.t, i]));
+  chart = LW.createChart(cv, {autoSize: true, layout: {background: {type: 'solid', color: C.bg}, textColor: C.mut, fontFamily: 'Archivo, "Noto Sans KR", sans-serif', fontSize: 12, panes: {separatorColor: C.line, separatorHoverColor: al(C.d0, .2)}}, grid: {vertLines: {color: al(C.line, .5)}, horzLines: {color: al(C.line, .8)}}, crosshair: {mode: 0}, rightPriceScale: {borderVisible: false, scaleMargins: {top: phone.matches ? .16 : .12, bottom: st.ind.vol ? .2 : .06}}, timeScale: {borderColor: C.line, minBarSpacing: .5, timeVisible: isI(st.per), secondsVisible: false, tickMarkFormatter: (s, k) => { const d = new Date(s * 1000); return k === 0 ? d.getUTCFullYear() + '' : k === 1 ? d.getUTCMonth() + 1 + '월' : k === 2 ? `${d.getUTCMonth() + 1}/${d.getUTCDate()}` : IN.hm(s); }}, localization: {timeFormatter: s => isI(st.per) ? ymd(s) + ' ' + IN.hm(s) : ymd(s), priceFormatter: pf}});
   ts = chart.timeScale();
   const line = (c, w, pane = 0, o = {}) => chart.addSeries(LW.LineSeries, {color: c, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...o}, pane);
   const c = B.map(x => x.c); vals = {};
@@ -223,15 +229,15 @@ function setMarks() {
   }
   marks.setMarkers(M);
 }
-function range() { if (!B.length) return; const n = B.length; let f = 0; if (days) { const t0 = B[n - 1].t - days * 86400; while (f < n - 5 && B[f].t < t0) f++; } ts.setVisibleLogicalRange({from: f - .5, to: n - 1 + Math.max(3, (n - f) * .1)}); }
+function range() { if (!B.length) return; const n = B.length; let f = 0; if (isI(st.per)) f = Math.max(0, n - (phone.matches ? 100 : 240)); else if (days) { const t0 = B[n - 1].t - days * 86400; while (f < n - 5 && B[f].t < t0) f++; } ts.setVisibleLogicalRange({from: f - .5, to: n - 1 + Math.max(3, (n - f) * .1)}); }
 function legend(i) {
   if (i == null) i = B.length - 1; const x = B[i], pc = i ? B[i - 1].c : x.o, q = (x.c / pc - 1) * 100, k = q >= 0 ? 'up' : 'dn';
-  $('leg').innerHTML = `<div><span>${ymd(x.t)}${x.e !== x.t ? '~' + ymd(x.e).slice(5) : ''}</span><span>시 <b>${pf(x.o)}</b></span><span>고 <b>${pf(x.h)}</b></span><span>저 <b>${pf(x.l)}</b></span><span>종 <b class="${k}">${pf(x.c)} (${q >= 0 ? '+' : ''}${q.toFixed(2)}%)</b></span>${st.ind.vol ? `<span>거래량 <b>${vf(x.v)}</b></span>` : ''}</div>${x.ev.length ? `<div>${x.ev.map(n => `<b class="${META.kinds[n] === '매수' ? 'up' : META.kinds[n] === '매도' ? 'dn' : ''}">${esc(n)}</b>`).join('')}</div>` : ''}<div class="mas">${Object.entries(vals).reverse().map(([n, [a, c]]) => `<span style="color:var(--${c})">${n.slice(2)}선 ${pf(a[i])}</span>`).join('')}</div>`;
+  $('leg').innerHTML = `<div><span>${isI(st.per) ? ymd(x.t) + ' ' + IN.hm(x.t) : ymd(x.t) + (x.e !== x.t ? '~' + ymd(x.e).slice(5) : '')}</span><span>시 <b>${pf(x.o)}</b></span><span>고 <b>${pf(x.h)}</b></span><span>저 <b>${pf(x.l)}</b></span><span>종 <b class="${k}">${pf(x.c)} (${q >= 0 ? '+' : ''}${q.toFixed(2)}%)</b></span>${st.ind.vol ? `<span>거래량 <b>${vf(x.v)}</b></span>` : ''}</div>${x.ev.length ? `<div>${x.ev.map(n => `<b class="${META.kinds[n] === '매수' ? 'up' : META.kinds[n] === '매도' ? 'dn' : ''}">${esc(n)}</b>`).join('')}</div>` : ''}<div class="mas">${Object.entries(vals).reverse().map(([n, [a, c]]) => `<span style="color:var(--${c})">${n.slice(2)}선 ${pf(a[i])}</span>`).join('')}</div>`;
   subs.forEach(([n, f], j) => { const e = $('panes').children[j]; if (e) e.textContent = `${n}  ${f(i) ?? '–'}`; });
 }
 
 /* ── 날짜·가격 ↔ 화면 ── */
-const step = () => ({d: 1.4, w: 7, m: 30.44})[st.per] * 86400;
+const step = () => isI(st.per) ? +st.per.slice(1) * 60 : ({d: 1.4, w: 7, m: 30.44})[st.per] * 86400;
 let X, Y, at, hit, xy;
 const PH = () => chart.panes()[0].getHeight();
 let tool = null, sel = null, tmp = null, act = null, pend = null;
@@ -302,7 +308,8 @@ function ui() {
   $('hint').hidden = !tool || !!pend || !!tmp; if (tool) $('hint').textContent = HINT[tool];
   $('memo').hidden = !pend; const c = $('ctx'); c.hidden = !sel || !!pend || !!(act && act.m === 'new');
   if (sel) c.innerHTML = [0, 1, 2, 3, 4].map(i => `<button class="sw" style="--c:var(--d${i})" data-q="${i}" aria-label="색 ${i + 1}" aria-pressed="${(sel.q || 0) === i}"></button>`).join('') + (sel.k === 'n' ? '<button data-a="edit">글 고치기</button>' : `<button data-a="w" aria-pressed="${sel.w > 2}">굵게</button>`) + ('tc'.includes(sel.k) ? `<button data-a="x" aria-pressed="${!!sel.x}">연장</button>` : '') + '<button data-a="copy">복제</button><button data-a="del">지우기</button>';
-  $('per').innerHTML = PER.map(([k, n]) => `<button data-p="${k}" aria-pressed="${st.per === k}">${n}</button>`).join(''); $('rng').innerHTML = RNG.map(([k, n]) => `<button data-r="${k}" aria-pressed="${days === k}">${n}</button>`).join('');
+  $('per').innerHTML = `<select aria-label="분봉" class="${isI(st.per) ? 'on' : ''}"><option value="">분봉</option>${IN.MINS.map(m => `<option value="i${m}"${st.per === 'i' + m ? ' selected' : ''}>${m}분</option>`).join('')}</select>` + PER.map(([k, n]) => `<button data-p="${k}" aria-pressed="${st.per === k}">${n}</button>`).join('');
+  $('rng').innerHTML = isI(st.per) ? `<span style="font-size:13px;color:var(--mut);white-space:nowrap">${esc(IN.SPAN[IN.BASE(+st.per.slice(1))])} · 30분마다 갱신</span>` : RNG.map(([k, n]) => `<button data-r="${k}" aria-pressed="${days === k}">${n}</button>`).join('');
   side();
 }
 /* 마지막 종가에서 가장 가까운 선까지 거리 (수평선, 추세선, 채널). 거래일 수는 평일 수로 센다 */
@@ -335,6 +342,7 @@ async function load(t, keepView) {
   const n = ++seq; if (!keepView) { $('msg').hidden = false; $('msg').textContent = '차트를 불러오는 중…'; }
   try {
     const d = bars(await get(cname(t))); if (n !== seq) return; if (!d.length) throw new Error('빈 데이터'); if (keepView && (act || tmp || pend)) return;
+    if (isI(st.per)) { try { IJ = await IN.load(t); if (!IN.bars(IJ, +st.per.slice(1)).length) throw 0; } catch (_) { IJ = null; st.per = 'd'; days = phone.matches ? 182 : 365; say('이 종목은 분봉 데이터가 없어 일봉으로 보여 드립니다.'); } if (n !== seq) return; } else IJ = null;
     D1 = d; IDX = await alignIdx(); if (n !== seq) return;
     DR.fixSplit(t, D1); base = snap(); $('msg').hidden = true; head(); build(keepView); ui();
   } catch (e) { if (n !== seq || keepView) return; D1 = []; if (chart) { chart.remove(); chart = V = null; } $('leg').innerHTML = $('panes').innerHTML = ''; head(); $('msg').textContent = e.message === '404' ? '이 종목은 오늘 스캔 결과에 차트가 없습니다.' : '차트를 불러오지 못했습니다. 잠시 뒤 다시 눌러 주세요.'; }
@@ -349,6 +357,11 @@ const menu = v => { $('ind').hidden = !v; $('indb').setAttribute('aria-expanded'
 $('ind').addEventListener('change', e => { st.ind[e.target.id.slice(2)] = e.target.checked; keep(); build(true); });
 $('indb').onclick = () => menu($('ind').hidden);
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#ind, #indb')) menu(false); if (phone.matches && !e.target.closest('#side, #listb')) sheet(false); });
+$('per').onchange = async e => {
+  const v = e.target.value; if (!v) { ui(); return; }
+  try { IJ = await IN.load(st.t); if (!IN.bars(IJ, +v.slice(1)).length) throw 0; } catch (_) { say('이 종목은 분봉 데이터가 없습니다 (해외 코드·현금성 자산 등).'); ui(); return; }
+  st.per = v; sel = null; keep(); build(); ui();
+};
 $('per').onclick = e => { const p = e.target.dataset.p; if (!p) return; st.per = p; days = {d: phone.matches ? 182 : 365, w: 1095, m: 0}[p]; sel = null; keep(); build(); ui(); };
 $('rng').onclick = e => { if (e.target.dataset.r == null) return; days = +e.target.dataset.r; if (V) range(); ui(); };
 $('tools').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t) return; if (t === 'un') return travel(undo, redo, 1); if (t === 're') return travel(redo, undo, 2); if (t === 'all') { DR.bury(list().slice()); list().length = 0; sel = null; commit(); say('모두 지웠습니다. 되돌리기로 살릴 수 있어요.'); return; } tool = t === 'cur' || tool === t ? null : t; sel = tmp = pend = null; ui(); req(); };
@@ -364,7 +377,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => buil
 $('back').onclick = () => { if (Q.get('in') && parent !== window) parent.postMessage('screener-close-big', location.origin); else location.href = './'; };
 const loadList = async () => { try { const j = await get('list.json'); META = j; S = j.items.map(([t, n, p, g1]) => ({t, n, p, g1})); by = Object.fromEntries(S.map(s => [s.t, s])); return true; } catch (_) { return false; } };
 /* 보고 있는 동안 10분마다 새 시세를 받는다. 그리는 중이면 다음으로 미룬다 */
-const fresh = async () => { if (document.visibilityState !== 'visible' || act || tmp || pend) return; const old = META.generated; if (await loadList() && META.generated !== old) { spx = null; await load(st.t, true); } };
+const fresh = async () => { if (document.visibilityState !== 'visible' || act || tmp || pend) return; const old = META.generated; if (await loadList() && META.generated !== old) { spx = null; IN.drop(st.t); await load(st.t, true); } };
 setInterval(fresh, 600000);
 if (days && st.per !== 'd') days = st.per === 'w' ? 1095 : 0;
 syncInd(); DR.paintSync(); head(); ui(); loadList().then(() => { side(); load(st.t); });

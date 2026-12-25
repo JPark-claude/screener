@@ -38,6 +38,58 @@ def chart_payload(df: pd.DataFrame, history=()) -> dict:
     }
 
 
+# 분봉: 1분봉(최근 2거래일)·5분봉(20거래일)·60분봉(1년)만 받아 두고, 3분은 1분에서, 10·15·30분은 5분에서,
+# 120·240분은 60분에서 페이지가 묶는다. 시각은 거래소 현지 시각을 UTC인 것처럼 넣는다(차트 눈금이 현지 시각으로 보이게)
+INTRADAY_KEEP = {1: 2, 5: 20, 60: None}  # 간격(분): 남길 거래일 수 (None = 받은 것 전부)
+
+
+def intraday_payload(frames: dict) -> dict | None:
+    """{간격(분): 분봉 df(현지 시각, tz 없음)} → {"s": {간격: …}}. 파일을 줄이려고 정수로 넣는다.
+    t0: 첫 봉 시각(초), st: 간격(초), g: [[i, 칸 수]] 바로 앞 봉과 1칸이 아닌 곳(밤·주말), q: 가격 단위,
+    c: 종가(첫 값은 q 단위 정수, 다음부터 앞 봉과의 차이), o·h·l: 종가와의 차이(q 단위), vq: 거래량 단위, v: 거래량÷vq."""
+    out = {}
+    for m, df in frames.items():
+        if df is None or df.empty:
+            continue
+        df = df.dropna(subset=["Open", "High", "Low", "Close"])
+        keep = INTRADAY_KEEP.get(m)
+        if keep:
+            days = df.index.normalize().unique()[-keep:]
+            df = df[df.index.normalize().isin(days)]
+        if df.empty or df["Close"].max() <= 0:
+            continue
+        sec = ((df.index - pd.Timestamp("1970-01-01")) // pd.Timedelta(seconds=1)).astype("int64").tolist()
+        st = m * 60
+        gaps = [int((b - a) // st) for a, b in zip(sec, sec[1:])]
+        q = 10.0 ** (math.floor(math.log10(float(df["Close"].max()))) - 4)  # 유효숫자 5자리
+        iq = lambda col: [int(round(float(x) / q)) for x in df[col]]
+        c, o, h, l = iq("Close"), iq("Open"), iq("High"), iq("Low")
+        vol = df["Volume"].fillna(0).astype(float)
+        med = float(vol[vol > 0].median()) if (vol > 0).any() else 1.0
+        vq = 10 ** max(0, math.floor(math.log10(med)) - 1) if med >= 1 else 1  # 보통 봉이 두세 자리 수가 되게
+        out[str(m)] = {
+            "t0": sec[0], "st": st, "g": [[k + 1, d] for k, d in enumerate(gaps) if d != 1],
+            "q": float(f"{q:g}"), "c": [c[0]] + [b - a for a, b in zip(c, c[1:])],
+            "o": [a - b for a, b in zip(o, c)], "h": [a - b for a, b in zip(h, c)], "l": [a - b for a, b in zip(l, c)],
+            "vq": vq, "v": [int(round(x / vq)) for x in vol],
+        }
+    return {"s": out} if out else None
+
+
+def write_intraday(frames: dict, folder: Path) -> int:
+    """{티커: {간격: df}} 를 folder/<티커>.json 으로 쓴다 (c/i/)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for f in folder.glob("*.json"):  # 지난 실행의 파일 정리
+        f.unlink()
+    n = 0
+    for t, fr in frames.items():
+        p = intraday_payload(fr)
+        if p:
+            (folder / chart_name(t)).write_text(json.dumps(_clean(p), separators=(",", ":"), allow_nan=False), encoding="utf-8")
+            n += 1
+    return n
+
+
 def chart_list(charts: dict, data: dict) -> dict:
     """큰 차트의 종목 목록 (c/list.json). 신호 종목을 점수 순서대로 먼저, 그다음 지수·섹터·테마·구성종목."""
     names = {x["t"]: x["n"] for x in data["stocks"]}
