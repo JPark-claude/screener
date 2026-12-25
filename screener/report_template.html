@@ -460,7 +460,16 @@ const RSI_TIP = {
   os2: 'RSI 30 이하, 과매도 구간에 들어왔습니다.',
 };
 let RSI = D.rsi || [], rsiGen = D.generated;
-const seenKey = r => `rsi-seen:${r.date}:${r.t}:${r.code}`;
+/* 테스트: 주소 뒤에 ?rsitest=SOXX:70 (여러 개는 ?rsitest=SOXX:70,IWM:28) → 그 화면에서만 그 RSI로 팝업을 띄워 본다 */
+const RSI_TEST = new URLSearchParams(location.search).get('rsitest');
+const rsiLevel = v => v >= 70 ? ['ob2', '과매수 부분 익절'] : v >= 60 ? ['ob1', '과매수 주의'] : v <= 30 ? ['os2', '과매도 분할매수'] : v <= 40 ? ['os1', '과매도 관찰'] : [null, null];
+const applyRsiTest = rows => {
+  if (!RSI_TEST) return rows;
+  const want = Object.fromEntries(RSI_TEST.split(',').map(x => x.split(':')).filter(([t, v]) => t && !isNaN(+v)).map(([t, v]) => [t.trim().toUpperCase(), +v]));
+  return rows.map(r => r.t in want ? {...r, rsi: want[r.t], code: rsiLevel(want[r.t])[0], label: rsiLevel(want[r.t])[1], test: true} : r);
+};
+RSI = applyRsiTest(RSI);
+const seenKey = r => `rsi-seen:${r.test ? 'test:' + Date.now() + ':' : ''}${r.date}:${r.t}:${r.code}`;
 const store = {get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: k => { try { localStorage.setItem(k, '1'); } catch (_) {} }};
 function renderRsi() {
   $('rsi').hidden = !RSI.length;
@@ -476,7 +485,7 @@ function showRsiPop(rows, manual) {
   const hot = rows.some(r => r.code && r.code.startsWith('ob')), cold = rows.some(r => r.code && r.code.startsWith('os'));
   dlg.className = 'pop' + (hot && !cold ? ' ob' : cold && !hot ? ' os' : '');
   const canNotify = 'Notification' in window && Notification.permission === 'default';
-  dlg.innerHTML = `<h3 id="rsipop-h">${manual ? '지수 ETF RSI' : 'RSI 알림'}</h3><p class="sub">일봉 RSI(14) · ${esc(rows[0].date)} ${D.session === '장중' ? '장중(미확정)' : '종가'} 기준</p>` +
+  dlg.innerHTML = `<h3 id="rsipop-h">${manual ? '지수 ETF RSI' : 'RSI 알림'}${rows.some(r => r.test) ? ' <span style="font-size:14px;color:var(--mut)">(테스트 값)</span>' : ''}</h3><p class="sub">일봉 RSI(14) · ${esc(rows[0].date)} ${D.session === '장중' ? '장중(미확정)' : '종가'} 기준</p>` +
     rows.map(r => `<div class="pi ${r.code || ''}"><div class="h"><b>${esc(r.t)} <span class="sub" style="display:inline">${esc(r.name)}</span></b><span class="v num">${r.rsi.toFixed(1)}</span></div>
       <div class="lab">${r.label ? esc(r.label) : '중립'}</div><p>${r.code ? esc(RSI_TIP[r.code]) : '30·40·60·70 어디에도 닿지 않았습니다.'} <span class="num">$${fmt(r.p)} (${r.chg > 0 ? '+' : ''}${r.chg.toFixed(2)}%)</span></p></div>`).join('') +
     `<div class="btns">${canNotify ? '<button id="rsi-noti">브라우저 알림 켜기</button>' : ''}<button class="main" id="rsi-ok" autofocus>확인</button></div>`;
@@ -500,7 +509,7 @@ setTimeout(() => checkRsi(false), 400);
 if (location.protocol.startsWith('http')) setInterval(async () => {
   try {
     const j = await (await fetch('rsi.json?t=' + Date.now(), {cache: 'no-store'})).json();
-    if (j.generated && j.generated !== rsiGen && Array.isArray(j.rsi)) { rsiGen = j.generated; RSI = j.rsi; renderRsi(); checkRsi(true); }
+    if (j.generated && j.generated !== rsiGen && Array.isArray(j.rsi)) { rsiGen = j.generated; RSI = applyRsiTest(j.rsi); renderRsi(); checkRsi(true); }
   } catch (_) {}
 }, 120000);
 
