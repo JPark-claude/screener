@@ -572,7 +572,7 @@ const etfBy = Object.fromEntries(D.sectors.map(e => [e.sector, e]));
 const keys = [...new Set([...Object.keys(secs).filter(k => k !== '-'), ...D.sectors.map(e => e.sector)])];
 keys.sort((a, b) => ((secs[b]?.sum ?? 0) / (secs[b]?.n || 1)) - ((secs[a]?.sum ?? 0) / (secs[a]?.n || 1)));
 const maxN = Math.max(1, ...Object.values(secs).flatMap(o => [o.b, o.x]));
-let bopen = null;
+let bopen = null, bhopen = null;
 const renderBoard = () => { disposeCharts($('board')); $('board').innerHTML = `<div class="brow h"><span>섹터</span><span style="text-align:right">ETF</span><span style="text-align:right">매도 종목</span><span>매수 종목</span><span class="avg" style="text-align:right">평균</span></div>` +
   keys.map(k => { const o = secs[k] || {n: 0, b: 0, x: 0, sum: 0}, e = etfBy[k];
     return `<div class="brow"${e ? ` data-e="${esc(e.etf)}" tabindex="0" aria-expanded="${bopen === e.etf}"` : ''}><span class="nm">${esc(ko(k))}<small>${e ? esc(e.etf) + ' · ' + esc(e.state.split(' /')[0]) : '종목 ' + o.n}</small></span>
@@ -580,12 +580,25 @@ const renderBoard = () => { disposeCharts($('board')); $('board').innerHTML = `<
     <span class="bar l"><i style="width:${o.x / maxN * 80}%"></i><span class="num">${o.x || ''}</span></span>
     <span class="bar r"><i style="width:${o.b / maxN * 80}%"></i><span class="num">${o.b || ''}</span></span>
     <span class="avg num ${cls(o.sum)}" style="text-align:right">${o.n ? (o.sum / o.n).toFixed(2) : '–'}</span></div>` +
-    (e && bopen === e.etf ? `<div class="bdet"><div class="chips">${chips(e.sig)}</div>${chartBox(e.etf, e.etf + ' ' + ko(k))}</div>` : ''); }).join('');
+    (e && bopen === e.etf ? `<div class="bdet"><div class="chips">${chips(e.sig)}</div>${chartBox(e.etf, e.etf + ' ' + ko(k))}${e.h ? holdings(e, bhopen) : ''}</div>` : ''); }).join('');
   mountCharts($('board')); };
 renderBoard();
-const btoggle = r => { bopen = bopen === r.dataset.e ? null : r.dataset.e; renderBoard(); };
-$('board').addEventListener('click', e => { if (e.target.closest('.bdet')) return; const r = e.target.closest('.brow[data-e]'); if (r) btoggle(r); });
-$('board').addEventListener('keydown', e => { const r = e.target.closest('.brow[data-e]'); if (r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); btoggle(r); } });
+const btoggle = r => { bopen = bopen === r.dataset.e ? null : r.dataset.e; bhopen = null; renderBoard(); };
+const bhtoggle = h => { bhopen = bhopen === h.dataset.h ? null : h.dataset.h; renderBoard(); };
+$('board').addEventListener('click', e => {
+  const j = e.target.closest('[data-jump]');
+  if (j) { e.preventDefault(); jumpTo(j.dataset.jump); return; }
+  if (e.target.closest('.cbox')) return;
+  const h = e.target.closest('.bdet .hr[data-h]'); if (h) { bhtoggle(h); return; }
+  if (e.target.closest('.bdet')) return;
+  const r = e.target.closest('.brow[data-e]'); if (r) btoggle(r);
+});
+$('board').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const h = e.target.closest('.bdet .hr[data-h]');
+  if (h && e.target === h) { e.preventDefault(); bhtoggle(h); return; }
+  const r = e.target.closest('.brow[data-e]'); if (r && e.target === r) { e.preventDefault(); btoggle(r); }
+});
 
 /* 2-2. 테마 ETF */
 const TH = D.themes || [];
@@ -596,17 +609,17 @@ const trow = x => `<div class="tr" tabindex="0" data-e="${esc(x.etf)}" aria-expa
   <span class="rt num ${cls(x.r20 ?? 0)}" title="20일 수익률">${pct(x.r20)}</span><span class="s num ${cls(x.sc)}">${sgn(x.sc)}</span></div>` +
   (topen === x.etf ? `<div class="tdet"><div class="chips">${chips(x.sig)}</div>${chartBox(x.etf, x.etf + ' ' + x.name)}
   <p class="state" style="margin:6px 0 0">$${fmt(x.p)} · 60일 ${pct(x.r60)}${x.n < 240 ? ' · 상장 ' + x.n + '거래일이라 240일 기준선은 아직 없음' : ''}</p>${holdings(x)}</div>` : '');
-const inList = new Set(S.map(s => s.t));
-function holdings(x) {
+var inList = new Set(S.map(s => s.t));
+function holdings(x, open = hopen) {
   const H = x.h || [];
   if (!H.length) return `<p class="state" style="margin-top:10px">구성종목 정보가 없습니다 (현물·선물을 담는 ETF 등).</p>`;
   const rows = H.map(h => {
     const has = h.sc != null, cur = h.us ? '$' : '';
     const nm = inList.has(h.t) ? `<a data-jump="${esc(h.t)}">${esc(h.t)}</a>` : esc(h.t);
     const sub = has ? esc(h.st.split(' /')[0]) + (h.sig.length ? ' · ' + esc(h.sig.map(s => s[0]).join(', ')) : '') : '가격 정보 없음 (현금·비상장·해외 코드)';
-    return `<div class="hr"${has ? ` data-h="${esc(h.t)}" tabindex="0" aria-expanded="${hopen === h.t}"` : ''}><span class="hn"><b>${nm}</b>${esc(h.n)}<small>${sub}</small></span>
+    return `<div class="hr"${has ? ` data-h="${esc(h.t)}" tabindex="0" aria-expanded="${open === h.t}"` : ''}><span class="hn"><b>${nm}</b>${esc(h.n)}<small>${sub}</small></span>
       <span class="r num">${h.w.toFixed(1)}%</span><span class="r num ${has ? cls(h.r20 ?? 0) : ''}">${has ? pct(h.r20) : '–'}</span><span class="s num ${has ? cls(h.sc) : ''}">${has ? sgn(h.sc) : '–'}</span></div>` +
-      (has && hopen === h.t ? `<div class="hdet">${chartBox(h.t, h.t + ' ' + h.n)}</div>` : '');
+      (has && open === h.t ? `<div class="hdet">${chartBox(h.t, h.t + ' ' + h.n)}</div>` : '');
   }).join('');
   const tw = H.reduce((t, h) => t + h.w, 0);
   return `<div class="hl"><div class="hh"><span>상위 ${H.length}개 구성종목 · 비중 합 ${tw.toFixed(0)}% · 행을 누르면 차트</span><span>${x.hs != null ? '비중 가중 점수 <b class="num ' + cls(x.hs) + '">' + sgn(x.hs) + '</b> · ' : ''}비중 · 20일 · 점수</span></div>${rows}</div>`;

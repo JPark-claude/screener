@@ -513,9 +513,11 @@ def run(args) -> pd.DataFrame:
     f = out / f"screen_{date.today():%Y%m%d}.csv"
     res.to_csv(f, index=False, encoding="utf-8-sig")
     print(f"\n전체 결과 저장: {f}")
-    if theme_rows and not args.no_holdings and not args.csv_dir:
-        print("\n■ 테마 ETF 구성종목 분석")
-        attach_holdings(theme_rows, prices, cfg, args)
+    # 섹터 ETF(업종 보드)와 테마 ETF의 구성종목을 한 번에 받는다
+    args._sec_hold = {sym: {"etf": sym} for _, sym, _, _ in etf_rows}
+    if (theme_rows or etf_rows) and not args.no_holdings and not args.csv_dir:
+        print("\n■ 섹터·테마 ETF 구성종목 분석")
+        attach_holdings(list(theme_rows) + list(args._sec_hold.values()), prices, cfg, args)
         for x in sorted([x for x in theme_rows if x.get("hscore") is not None], key=lambda x: -x["hscore"])[:5]:
             top = ", ".join(f"{h['t']}({h['sc']:+d})" for h in x.get("holdings", []) if "sc" in h)[:90]
             print(f"  {x['etf']:5} {x['name']:<12} 구성종목 가중점수 {x['hscore']:+.1f}  {top}")
@@ -575,7 +577,9 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
             for sym, r in idx_res.items()
         ],
         "sectors": [
-            {"etf": sym, "sector": sec, "sc": int(score), "state": r["state"], "sig": report.sig_list(r["signals"])}
+            {"etf": sym, "sector": sec, "sc": int(score), "state": r["state"], "sig": report.sig_list(r["signals"]),
+             "h": getattr(args, "_sec_hold", {}).get(sym, {}).get("holdings", []),
+             "hs": getattr(args, "_sec_hold", {}).get(sym, {}).get("hscore")}
             for score, sym, sec, r in etf_rows
         ],
         "themes": [
