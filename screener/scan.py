@@ -442,6 +442,35 @@ def _summary_line(label: str, r: dict) -> str:
     return line
 
 
+WATCH_FILE = Path(__file__).parent / "data" / "watchlist.json"
+MARKET_DESK_TICKERS = "https://jpark-claude.github.io/tickers.json"
+
+
+def load_watchlist(args) -> list[str]:
+    """관심종목 티커 목록. 사이트의 관심종목(screener/data/watchlist.json)과 마켓 데스크 관심 종목(tickers.json)을 합친다.
+    이 종목들은 신호가 없거나 거래대금 기준에 못 미쳐도 차트·신호를 만든다."""
+    out: list[str] = []
+    try:
+        import json
+        out += [str(t) for t in json.loads(WATCH_FILE.read_text(encoding="utf-8"))]
+    except (OSError, ValueError):
+        pass
+    if not args.csv_dir:
+        try:
+            import requests
+            js = requests.get(MARKET_DESK_TICKERS, headers=UA, timeout=15).json()
+            out += [str(x.get("t", "")) for x in js if isinstance(x, dict)]
+        except Exception as e:  # 마켓 데스크 목록을 못 받아도 스캔은 계속
+            print(f"  마켓 데스크 관심 종목을 받지 못함: {e}")
+    seen, tickers = set(), []
+    for t in out:
+        t = t.strip().upper()
+        if t and ":" not in t and t not in seen and len(t) <= 10:  # 미국 상장만 (TSE:5802 같은 해외 코드는 뺀다)
+            seen.add(t)
+            tickers.append(t)
+    return tickers
+
+
 def run(args) -> pd.DataFrame:
     cfg = Config(lookback=args.lookback)
 
@@ -494,20 +523,38 @@ def run(args) -> pd.DataFrame:
     uni = universe(args)
     print(f"\n■ 3. 종목 스캔: {len(uni):,}종목 (최근 {cfg.lookback}거래일 신호)")
     prices = fetch_prices(uni["Symbol"].tolist(), args.years, args.csv_dir)
+    watch = load_watchlist(args)
     if len(uni) and len(prices) < len(uni) * args.min_coverage:
         # 시세를 대부분 못 받았으면 실패로 끝낸다 (자동 갱신이 망가진 페이지를 올리지 않도록)
         sys.exit(f"시세를 받은 종목이 너무 적습니다: {len(prices):,}/{len(uni):,}")
     if len(prices) < len(uni):
         print(f"  시세를 받은 종목 {len(prices):,} / {len(uni):,} (상장 1년 미만·거래정지 등은 빠짐)")
     meta = uni.set_index("Symbol")
+    wset = set(watch)
+    missing = [t for t in watch if t not in prices]
+    wprices = fetch_prices(missing, args.years, args.csv_dir) if missing else {}
+    if watch:
+        print(f"  관심종목 {len(watch)}개 (스캔 목록 밖에서 {len(wprices)}개 추가로 받음)")
+    args._watch = []  # 관심종목은 신호·거래대금 기준과 상관없이 담는다
 
     rows = []
-    for sym, df in prices.items():
+    for sym, df in list(prices.items()) + list(wprices.items()):
         last = df.iloc[-1]
         dollar_vol = (df["Close"] * df["Volume"]).tail(20).mean() / 1e6
-        if last["Close"] < args.min_price or dollar_vol < args.min_dollar_vol:
+        is_watch = sym in wset
+        if sym in wprices or last["Close"] < args.min_price or dollar_vol < args.min_dollar_vol:
+            if not is_watch:
+                continue
+            r = analyze(df, cfg)
+            sec = meta.at[sym, "Sector"] if sym in meta.index else "-"
+            args._watch.append(_watch_entry(sym, meta, sec, r, dollar_vol))
+            charts[sym] = (df, r["history"])
             continue
         r = analyze(df, cfg)
+        if is_watch:
+            sec0 = meta.at[sym, "Sector"] if sym in meta.index else "-"
+            args._watch.append(_watch_entry(sym, meta, sec0, r, dollar_vol))
+            charts[sym] = (df, r["history"])
         sec = meta.at[sym, "Sector"] if sym in meta.index else "-"
         rows.append(
             {
@@ -579,6 +626,23 @@ def run(args) -> pd.DataFrame:
     return res
 
 
+def _watch_entry(sym, meta, sec, r, dollar_vol) -> dict:
+    """관심종목 한 줄 (페이지의 stocks 항목과 같은 모양)."""
+    return {
+        "t": sym,
+        "n": str(meta.at[sym, "Name"] if sym in meta.index else sym)[:32],
+        "s": sec,
+        "p": round(float(r["close"]), 2),
+        "sc": int(r["score"]),
+        "ss": None,
+        "st": r["state"],
+        "sig": report.sig_list(r["signals"]),
+        "tgt": round(float(r["target_ma20"]), 2) if r["target_ma20"] else None,
+        "bbu": round(float(r["bb_upper"]), 2) if r["bb_upper"] else None,
+        "dv": round(float(dollar_vol), 1),
+    }
+
+
 def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, theme_rows=()) -> Path:
     """결과를 HTML로 저장한다. 종목별 일봉 차트는 c/<티커>.json 으로 따로 써서, 열 때만 불러온다."""
     base = idx.get("^GSPC")
@@ -645,6 +709,7 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
             for x in theme_rows
         ],
         "stocks": stocks,
+        "watch": getattr(args, "_watch", []),
         "legend": report.legend(cfg),
         "rsi": getattr(args, "_rsi", []),
     }

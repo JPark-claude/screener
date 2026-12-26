@@ -181,12 +181,41 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 .hdet .cv{height:340px}
 @media(max-width:760px){.det{grid-template-columns:minmax(0,1fr)}.brow{grid-template-columns:minmax(0,1fr) 3.4em minmax(0,1fr) minmax(0,1fr)}.brow .avg{display:none}}
 @media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 5em 2.8em;gap:8px}.row .sg{grid-column:1/-1;grid-row:2}.fig{height:240px}.cv{height:360px}.hdet .cv{height:300px}.brow{font-size:14px;gap:6px}.brow .nm small{display:none}}
+.wjump{display:inline-block;margin:0 0 10px 12px;font-size:14px;font-weight:700;color:var(--ink);text-decoration:none;border:2px solid var(--ink);border-radius:999px;padding:2px 12px}
+.star{border:0;background:none;color:var(--c20);font-size:20px;line-height:1;padding:0 6px 0 0;cursor:pointer;vertical-align:-1px;min-width:28px;min-height:28px}
+.star[aria-pressed=false]{color:var(--mut)}
+.wbtn{min-height:44px;padding:0 14px;font:inherit;font-size:15px;font-weight:700;border:2px solid var(--ink);background:none;color:var(--ink);border-radius:4px;cursor:pointer}
+.wbtn.main{background:var(--ink);color:var(--bg)}
+.wbtn:disabled{opacity:.4;cursor:default}
+.wsync.warn{color:var(--red)}
+.wrow{grid-template-columns:2.2em minmax(0,14em) minmax(0,1fr) 5.5em 3.2em 2.4em}
+.wchk{display:flex;align-items:center;justify-content:center;min-height:44px}
+.wchk input{width:22px;height:22px;accent-color:var(--ink)}
+.wdel{border:0;background:none;color:var(--mut);font-size:22px;cursor:pointer;min-height:44px}
+.wdel:hover{color:var(--red)}
+.wnote{font-size:13px;color:var(--mut)}
+.wrow.nodata{cursor:default}
+.whead{justify-content:space-between}
+.wgrid{display:grid;grid-template-columns:repeat(var(--wc,2),minmax(0,1fr));gap:14px;margin:8px 0 24px}
+.wcell{border:1px solid var(--line);border-radius:6px;padding:10px;min-width:0}
+.whd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.whd b:first-child{font-size:17px;font-weight:800}
+.whd .nm{color:var(--mut);font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wst{font-size:13px;color:var(--mut);margin:2px 0 4px}
+.wgrid .cv{height:320px}
+.wgrid.c3 .cv{height:260px}
+.wgrid.c2 .key,.wgrid.c3 .key{display:none}
+.wgrid.c3 .cbar .rseg{display:none}
+@media(max-width:900px){.wgrid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.wgrid,.wgrid.c3{grid-template-columns:minmax(0,1fr)}.wgrid .cv,.wgrid.c3 .cv{height:280px}#w-cols{display:none}
+  .wrow{grid-template-columns:2em minmax(0,1fr) 5em 2.8em 2em}.wrow .sg{grid-column:2/-1;grid-row:2}}
 </style>
 </head>
 <body>
 <header class="band top"><div class="wrap">
   <div class="live" id="live"></div>
   <a class="mdlink" id="mdlink" href="/" hidden>← 마켓 데스크</a>
+  <a class="wjump" href="#watch-sec">★ 관심종목 <b id="w-n" class="num">0</b></a>
   <div class="rsi" id="rsi" aria-label="지수 ETF 일봉 RSI(14)"></div>
   <p class="sub" id="meta">미국 증시 · 일봉 국면 스캔</p>
   <h1 id="title">결과를 불러오는 중입니다</h1>
@@ -228,6 +257,30 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
   <p class="count" id="count"></p>
   <div class="list" id="list"></div>
   <button class="more" id="more" hidden>50종목 더 보기</button>
+</div></section>
+
+<section class="band" style="padding-top:0" id="watch-sec"><div class="wrap">
+  <h2>4. 관심종목</h2>
+  <p class="sub">종목 목록의 ☆을 누르거나 티커를 입력해 담습니다. 행을 누르면 그 종목 차트가 열리고, 체크한 종목만 골라 한 화면에 차트를 나란히 볼 수 있습니다.</p>
+  <div class="ctl">
+    <input type="search" id="w-q" placeholder="티커 추가 (예: MRVL)" aria-label="관심종목 추가할 티커" autocomplete="off" spellcheck="false">
+    <button class="wbtn" id="w-add">담기</button>
+    <button class="wbtn" id="w-md" title="마켓 데스크 관심 종목을 함께 담기">마켓 데스크 종목 불러오기</button>
+  </div>
+  <div class="ctl">
+    <button class="wbtn main" id="w-multi" disabled>선택한 0종목 한 화면에 보기</button>
+    <button class="wbtn" id="w-all">전체 선택</button>
+    <button class="wbtn" id="w-none">선택 해제</button>
+    <span class="count" id="w-count" style="margin:0"></span>
+  </div>
+  <p class="count wsync" id="w-sync"></p>
+  <div id="wmulti" hidden>
+    <div class="ctl whead"><b id="w-mt"></b>
+      <div class="seg" role="group" aria-label="열 수" id="w-cols"><button data-c="1" aria-pressed="false">1열</button><button data-c="2" aria-pressed="true">2열</button><button data-c="3" aria-pressed="false">3열</button></div>
+      <button class="wbtn" id="w-close">닫기</button></div>
+    <div class="wgrid c2" id="wgrid"></div>
+  </div>
+  <div class="list" id="wlist"></div>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -739,7 +792,7 @@ function render() {
   const r = filtered();
   $('count').textContent = `${fmt(r.length, 0)}종목` + (r.length > shown ? ` 중 ${shown}종목 표시` : '');
   $('list').innerHTML = r.length ? r.slice(0, shown).map(s => `<div class="row" tabindex="0" data-t="${esc(s.t)}" aria-expanded="${open === s.t}">
-      <div><div class="tk">${esc(s.t)}</div><div class="nm">${esc(s.n)} · ${esc(ko(s.s || '-'))}</div></div>
+      <div><div class="tk">${starBtn(s.t)}${esc(s.t)}</div><div class="nm">${esc(s.n)} · ${esc(ko(s.s || '-'))}</div></div>
       <div class="sg chips" style="margin:0">${chips(s.sig)}</div>
       <div class="pr num">$${fmt(s.p)}<small>${esc(s.st.split('(')[0])}</small></div>
       <div class="sc num ${cls(s.sc)}">${sgn(s.sc)}</div></div>${open === s.t ? detail(s) : ''}`).join('')
@@ -760,6 +813,123 @@ $('more').onclick = () => { shown += 50; render(); };
 const toggle = row => { const t = row.dataset.t; open = open === t ? null : t; render(); };
 $('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) toggle(row); });
 $('list').addEventListener('keydown', e => { const row = e.target.closest('.row'); if (row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(row); } });
+
+/* 4. 관심종목: ★로 담고, 체크한 종목만 한 화면에 차트를 나란히 본다.
+   목록은 이 브라우저(localStorage screener-watch)에 두고, 마켓 데스크에서 연결한 GitHub 토큰(md-gh-token)이 있으면
+   screener/data/watchlist.json 에도 저장한다. 그러면 다음 스캔부터 신호가 없는 종목도 차트·신호가 만들어진다. */
+const WKEY = 'screener-watch', WSEL = 'screener-watch-sel', WCOLS = 'screener-watch-cols';
+const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (_) { return d; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
+const WINFO = new Map();
+for (const w of (D.watch || [])) WINFO.set(w.t, w);
+for (const s of S) WINFO.set(s.t, s);
+const normT = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9.\-^]/g, '');
+let W = lsGet(WKEY, null);
+if (!Array.isArray(W)) { W = (D.watch || []).map(w => w.t); lsSet(WKEY, W); }
+let WS = new Set(lsGet(WSEL, []).filter(t => W.includes(t)));
+let wcols = lsGet(WCOLS, 2), wopen = null, wmulti = false;
+const inWatch = t => W.includes(t);
+const starBtn = t => `<button class="star" data-star="${esc(t)}" aria-pressed="${inWatch(t)}" aria-label="${esc(t)} 관심종목 ${inWatch(t) ? '빼기' : '담기'}" title="관심종목 ${inWatch(t) ? '빼기' : '담기'}">${inWatch(t) ? '★' : '☆'}</button>`;
+const saveW = () => { lsSet(WKEY, W); lsSet(WSEL, [...WS]); $('w-n').textContent = W.length; schedulePush(); };
+function toggleWatch(t) {
+  if (!t) return;
+  if (inWatch(t)) { W = W.filter(x => x !== t); WS.delete(t); if (wopen === t) wopen = null; }
+  else W.push(t);
+  saveW(); renderWatch(); render();
+}
+
+/* GitHub 저장 (토큰이 있을 때만, 바꾼 뒤 4초 모아서 한 번) */
+const GH_API = 'https://api.github.com/repos/JPark-claude/screener/contents/screener/data/watchlist.json', GH_BRANCH = 'claude/quirky-cray-cgdtsg';
+const b64 = s => btoa(unescape(encodeURIComponent(s)));
+let pushT = null;
+const wsync = (m, warn) => { $('w-sync').textContent = m; $('w-sync').classList.toggle('warn', !!warn); };
+function schedulePush() { clearTimeout(pushT); pushT = setTimeout(pushWatch, 4000); }
+async function pushWatch() {
+  let tok = null; try { tok = localStorage.getItem('md-gh-token'); } catch (_) {}
+  if (!tok) { wsync('이 브라우저에만 저장됐어요. 마켓 데스크 도구 탭에서 GitHub 토큰을 연결하면 모든 기기에 저장되고, 신호가 없는 종목도 다음 스캔부터 차트가 생겨요.'); return; }
+  const hd = {Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json'};
+  wsync('GitHub에 저장 중…');
+  try {
+    const r0 = await fetch(GH_API + '?ref=' + encodeURIComponent(GH_BRANCH) + '&ts=' + Date.now(), {headers: hd, cache: 'no-store'});
+    if (r0.status === 401) throw new Error('토큰이 맞지 않아요');
+    if (r0.status === 403) throw new Error('토큰에 screener 저장소 권한이 없어요. GitHub 토큰 설정에서 JPark-claude/screener 저장소를 추가하고 Contents를 Read and write로 해 주세요');
+    const cur = r0.ok ? await r0.json() : {};
+    const body = JSON.stringify(W, null, 1) + '\n';
+    if (cur.content && decodeURIComponent(escape(atob(cur.content.replace(/\n/g, '')))) === body) { wsync('모든 기기에 저장돼 있어요.'); return; }
+    const req = {message: '관심종목 갱신', content: b64(body), branch: GH_BRANCH};
+    if (cur.sha) req.sha = cur.sha;
+    const r = await fetch(GH_API, {method: 'PUT', headers: hd, body: JSON.stringify(req)});
+    if (r.status === 403 || r.status === 404) throw new Error('토큰에 screener 저장소 쓰기 권한이 없어요. GitHub 토큰 설정에서 JPark-claude/screener 저장소를 추가하고 Contents를 Read and write로 해 주세요');
+    if (!r.ok) throw new Error('저장 실패 ' + r.status);
+    wsync('저장했어요. 새로 담은 종목은 다시 스캔한 뒤(보통 10~20분) 차트와 신호가 생겨요.');
+  } catch (e) { wsync('GitHub에 저장하지 못했어요: ' + e.message + ' · 이 브라우저에는 저장돼 있어요.', true); }
+}
+
+function wrow(t) {
+  const s = WINFO.get(t), sel = WS.has(t);
+  const head = `<label class="wchk" title="한 화면 보기에 넣기"><input type="checkbox" data-sel="${esc(t)}"${sel ? ' checked' : ''}${s ? '' : ' disabled'} aria-label="${esc(t)} 선택"></label>`;
+  const del = `<button class="wdel" data-del="${esc(t)}" aria-label="${esc(t)} 관심종목에서 빼기" title="빼기">×</button>`;
+  if (!s) return `<div class="row wrow nodata" data-w="${esc(t)}">${head}<div><div class="tk">${esc(t)}</div><div class="nm">아직 차트 데이터가 없어요</div></div>
+    <div class="sg wnote">다음 스캔 뒤에 차트·신호가 생겨요 (GitHub 저장이 필요해요) · <a href="${esc(DR.tvUrl(t))}" target="_blank" rel="noopener">트레이딩뷰로 보기</a></div><div class="pr num">–</div><div class="sc num">–</div>${del}</div>`;
+  return `<div class="row wrow" tabindex="0" data-w="${esc(t)}" aria-expanded="${wopen === t}">${head}
+    <div><div class="tk">${esc(t)}</div><div class="nm">${esc(s.n)} · ${esc(ko(s.s || '-'))}</div></div>
+    <div class="sg chips" style="margin:0">${s.sig.length ? chips(s.sig) : '<span class="wnote">최근 신호 없음</span>'}</div>
+    <div class="pr num">$${fmt(s.p)}<small>${esc(s.st.split('(')[0])}</small></div>
+    <div class="sc num ${cls(s.sc)}">${sgn(s.sc)}</div>${del}</div>${wopen === t ? detail(s) : ''}`;
+}
+function renderWatch() {
+  disposeCharts($('wlist'));
+  const n = WS.size;
+  $('w-multi').textContent = `선택한 ${n}종목 한 화면에 보기`;
+  $('w-multi').disabled = !n;
+  $('w-count').textContent = W.length ? `${W.length}종목 · 체크한 ${n}종목` : '';
+  $('wlist').innerHTML = W.length ? W.map(wrow).join('') : '<p class="empty">아직 담은 종목이 없어요. 위 목록의 ☆을 누르거나 티커를 입력해 담으세요.</p>';
+  mountCharts($('wlist'));
+  if (wmulti) renderMulti();
+}
+function renderMulti() {
+  disposeCharts($('wgrid'));
+  const ts = W.filter(t => WS.has(t) && WINFO.has(t));
+  if (!ts.length) { closeMulti(); return; }
+  $('wmulti').hidden = false;
+  $('w-mt').textContent = `${ts.length}종목 나란히 보기`;
+  for (const b of $('w-cols').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === wcols);
+  $('wgrid').style.setProperty('--wc', wcols);
+  $('wgrid').className = 'wgrid c' + wcols;
+  $('wgrid').innerHTML = ts.map(t => { const s = WINFO.get(t);
+    return `<div class="wcell"><div class="whd"><b>${esc(t)}</b><span class="nm">${esc(s.n)}</span><span class="num">$${fmt(s.p)}</span><b class="num ${cls(s.sc)}">${sgn(s.sc)}</b></div>
+      <div class="wst">${esc(s.st.split(' /')[0])}${s.sig.length ? ' · ' + esc(s.sig.map(x => x[0]).join(', ')) : ''}</div>${chartBox(t, t + ' ' + s.n)}</div>`; }).join('');
+  mountCharts($('wgrid'));
+}
+const closeMulti = () => { wmulti = false; disposeCharts($('wgrid')); $('wgrid').innerHTML = ''; $('wmulti').hidden = true; };
+
+$('w-n').textContent = W.length;
+$('w-add').onclick = () => { const t = normT($('w-q').value); if (!t) return; $('w-q').value = ''; if (!inWatch(t)) { W.push(t); if (WINFO.has(t)) WS.add(t); saveW(); render(); } renderWatch(); };
+$('w-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('w-add').click(); } });
+$('w-all').onclick = () => { WS = new Set(W.filter(t => WINFO.has(t))); lsSet(WSEL, [...WS]); renderWatch(); };
+$('w-none').onclick = () => { WS.clear(); lsSet(WSEL, []); renderWatch(); };
+$('w-md').onclick = () => {
+  let g = []; try { g = JSON.parse(localStorage.getItem('md-watch-v3')) || []; } catch (_) {}
+  const add = [];
+  for (const grp of g) for (const it of (grp.items || [])) { const t = normT(it[0]); if (t && !t.includes(':') && !inWatch(t) && !add.includes(t)) add.push(t); }
+  for (const w of (D.watch || [])) if (!inWatch(w.t) && !add.includes(w.t)) add.push(w.t);
+  if (!add.length) { wsync('더 불러올 마켓 데스크 관심 종목이 없어요.'); return; }
+  W.push(...add); saveW(); renderWatch(); render(); wsync(`마켓 데스크 관심 종목 ${add.length}개를 담았어요.`);
+};
+$('w-multi').onclick = () => { wmulti = true; renderMulti(); $('wmulti').scrollIntoView({block: 'start'}); };
+$('w-close').onclick = closeMulti;
+$('w-cols').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; wcols = +b.dataset.c; lsSet(WCOLS, wcols); renderMulti(); });
+$('wlist').addEventListener('click', e => {
+  const c = e.target.closest('input[data-sel]');
+  if (c) { if (c.checked) WS.add(c.dataset.sel); else WS.delete(c.dataset.sel); lsSet(WSEL, [...WS]); renderWatch(); return; }
+  if (e.target.closest('.wchk')) return;
+  const d = e.target.closest('[data-del]'); if (d) { toggleWatch(d.dataset.del); return; }
+  if (e.target.closest('.det') || e.target.closest('a')) return;
+  const r = e.target.closest('.wrow[tabindex]'); if (r) { wopen = wopen === r.dataset.w ? null : r.dataset.w; renderWatch(); }
+});
+$('wlist').addEventListener('keydown', e => { const r = e.target.closest('.wrow[tabindex]'); if (r && e.target === r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); wopen = wopen === r.dataset.w ? null : r.dataset.w; renderWatch(); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-star]'); if (b) { e.stopPropagation(); toggleWatch(b.dataset.star); } }, true);
+renderWatch();
 render();
 
 if (location.hostname.endsWith('github.io')) $('csv').hidden = false;

@@ -37,6 +37,9 @@ screener/
   data/us_listings.csv 상장 목록 비상용 내장본
   data/sp500.csv       S&P 500 목록(GICS 섹터)
   data/theme_etfs.csv  세부 섹터·테마 ETF 58개 (그룹,티커,이름) — 여기서 더하거나 뺌
+  data/watchlist.json  관심종목 티커 목록. 페이지의 '4. 관심종목'에서 GitHub 토큰(md-gh-token, 마켓 데스크에서 연결)으로 저장된다.
+                       scan.py load_watchlist()가 이 파일과 마켓 데스크 tickers.json을 합쳐, 신호·거래대금 기준과 상관없이
+                       차트(c/<티커>.json)와 latest.json 의 "watch" 항목을 만든다
 tests/
   test_signals.py      신호 회귀 테스트 (tests/data/genians_263860.csv: 지니언스 '상한밴드 다지기' 사례)
   test_notify.py       알림 선택·중복 방지 테스트
@@ -77,6 +80,13 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
   `SOLAR_TICKERS`·`SEMI_EXTRA`·`NOT_SEMI`.
 - 화면과 메시지는 한국어, 휴대폰에서 읽기 쉽게(짧은 줄, 핵심 먼저).
 - 투자 권유 표현은 넣지 않는다.
+
+## 관심종목 (2026-12-27 추가)
+
+- 페이지 '4. 관심종목': ★(종목 목록 각 행)이나 티커 입력으로 담고, 행을 누르면 차트, 체크한 종목만 '한 화면에 보기'(1·2·3열)로 나란히 본다.
+- 목록은 브라우저 localStorage `screener-watch`(선택 `screener-watch-sel`, 열 수 `screener-watch-cols`). 처음 여는 기기는 서버 목록(D.watch)으로 채운다.
+- 토큰이 있으면 4초 모아서 `screener/data/watchlist.json`(기본 브랜치)에 PUT → push 트리거로 다시 스캔되어 신호 없는 종목도 차트가 생긴다.
+  토큰에 이 저장소 Contents 쓰기 권한이 없으면 페이지에 안내만 하고 이 브라우저에만 남는다.
 
 ## 작업할 때 주의
 
