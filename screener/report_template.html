@@ -188,6 +188,11 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 .wbtn.main{background:var(--ink);color:var(--bg)}
 .wbtn:disabled{opacity:.4;cursor:default}
 .wsync.warn{color:var(--red)}
+.wgh{margin-top:0}
+.wghs{font-size:14px;font-weight:700;color:var(--mut)}
+.wghs.on{color:var(--c60)}
+.wgh input{font:inherit;font-size:16px;min-height:44px;padding:0 10px;border:1px solid var(--mut);border-radius:4px;background:var(--bg);color:var(--ink);flex:1 1 14em}
+.wgh [hidden]{display:none}
 .wrow{grid-template-columns:2.2em minmax(0,14em) minmax(0,1fr) 5.5em 3.2em 2.4em}
 .wchk{display:flex;align-items:center;justify-content:center;min-height:44px}
 .wchk input{width:22px;height:22px;accent-color:var(--ink)}
@@ -272,6 +277,13 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
     <button class="wbtn" id="w-all">전체 선택</button>
     <button class="wbtn" id="w-none">선택 해제</button>
     <span class="count" id="w-count" style="margin:0"></span>
+  </div>
+  <div class="ctl wgh" id="w-gh">
+    <span class="wghs" id="w-ghs"></span>
+    <input type="password" id="w-tok" placeholder="GitHub 토큰 (github_pat_…)" autocomplete="off" aria-label="GitHub 토큰">
+    <button class="wbtn" id="w-tok-save">연결</button>
+    <button class="wbtn" id="w-push">지금 저장</button>
+    <button class="wbtn" id="w-tok-off">연결 해제</button>
   </div>
   <p class="count wsync" id="w-sync"></p>
   <div id="wmulti" hidden>
@@ -844,9 +856,17 @@ const b64 = s => btoa(unescape(encodeURIComponent(s)));
 let pushT = null;
 const wsync = (m, warn) => { $('w-sync').textContent = m; $('w-sync').classList.toggle('warn', !!warn); };
 function schedulePush() { clearTimeout(pushT); pushT = setTimeout(pushWatch, 4000); }
+const TOKK = 'md-gh-token';  /* 마켓 데스크와 같은 저장 키 (같은 사이트라 한쪽에서 연결하면 둘 다 쓴다) */
+const getTok = () => { try { return localStorage.getItem(TOKK) || ''; } catch (_) { return ''; } };
+function renderGh() {
+  const on = !!getTok();
+  $('w-ghs').textContent = on ? 'GitHub 연결됨 ✓' : 'GitHub 연결 안 됨 · 이 브라우저에만 저장돼요';
+  $('w-ghs').classList.toggle('on', on);
+  $('w-tok').hidden = on; $('w-tok-save').hidden = on; $('w-push').hidden = !on; $('w-tok-off').hidden = !on;
+}
 async function pushWatch() {
-  let tok = null; try { tok = localStorage.getItem('md-gh-token'); } catch (_) {}
-  if (!tok) { wsync('이 브라우저에만 저장됐어요. 마켓 데스크 도구 탭에서 GitHub 토큰을 연결하면 모든 기기에 저장되고, 신호가 없는 종목도 다음 스캔부터 차트가 생겨요.'); return; }
+  const tok = getTok();
+  if (!tok) { wsync('이 브라우저(앱)에는 GitHub 토큰이 없어서 여기에만 저장됐어요. 위 칸에 토큰을 넣고 연결을 누르면 모든 기기에 저장돼요. 휴대폰 홈 화면 앱과 브라우저, PC와 휴대폰은 저장 공간이 따로라 각각 한 번씩 연결해야 해요.', true); return; }
   const hd = {Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json'};
   wsync('GitHub에 저장 중…');
   try {
@@ -860,6 +880,7 @@ async function pushWatch() {
     if (cur.sha) req.sha = cur.sha;
     const r = await fetch(GH_API, {method: 'PUT', headers: hd, body: JSON.stringify(req)});
     if (r.status === 403 || r.status === 404) throw new Error('토큰에 screener 저장소 쓰기 권한이 없어요. GitHub 토큰 설정에서 JPark-claude/screener 저장소를 추가하고 Contents를 Read and write로 해 주세요');
+    if (r.status === 401) throw new Error('토큰이 맞지 않거나 만료됐어요. 토큰을 다시 확인해 연결해 주세요');
     if (!r.ok) throw new Error('저장 실패 ' + r.status);
     wsync('저장했어요. 새로 담은 종목은 다시 스캔한 뒤(보통 10~20분) 차트와 신호가 생겨요.');
   } catch (e) { wsync('GitHub에 저장하지 못했어요: ' + e.message + ' · 이 브라우저에는 저장돼 있어요.', true); }
@@ -904,6 +925,15 @@ function renderMulti() {
 const closeMulti = () => { wmulti = false; disposeCharts($('wgrid')); $('wgrid').innerHTML = ''; $('wmulti').hidden = true; };
 
 $('w-n').textContent = W.length;
+$('w-tok-save').onclick = () => {
+  const v = $('w-tok').value.trim(); if (!v) { $('w-tok').focus(); return; }
+  try { localStorage.setItem(TOKK, v); } catch (_) { wsync('이 브라우저에서는 토큰을 저장할 수 없어요 (사생활 보호 모드인지 확인하세요).', true); return; }
+  $('w-tok').value = ''; renderGh(); pushWatch();
+};
+$('w-tok').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('w-tok-save').click(); } });
+$('w-push').onclick = () => { clearTimeout(pushT); pushWatch(); };
+$('w-tok-off').onclick = () => { try { localStorage.removeItem(TOKK); } catch (_) {} renderGh(); wsync('연결을 해제했어요. 이 브라우저에서만 저장돼요.'); };
+renderGh();
 $('w-add').onclick = () => { const t = normT($('w-q').value); if (!t) return; $('w-q').value = ''; if (!inWatch(t)) { W.push(t); if (WINFO.has(t)) WS.add(t); saveW(); render(); } renderWatch(); };
 $('w-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('w-add').click(); } });
 $('w-all').onclick = () => { WS = new Set(W.filter(t => WINFO.has(t))); lsSet(WSEL, [...WS]); renderWatch(); };

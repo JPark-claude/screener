@@ -87,6 +87,7 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
 - 목록은 브라우저 localStorage `screener-watch`(선택 `screener-watch-sel`, 열 수 `screener-watch-cols`). 처음 여는 기기는 서버 목록(D.watch)으로 채운다.
 - 토큰이 있으면 4초 모아서 `screener/data/watchlist.json`(기본 브랜치)에 PUT → push 트리거로 다시 스캔되어 신호 없는 종목도 차트가 생긴다.
   토큰에 이 저장소 Contents 쓰기 권한이 없으면 페이지에 안내만 하고 이 브라우저에만 남는다.
+- 관심종목 칸에서 토큰을 바로 연결·해제·'지금 저장'할 수 있다(키는 마켓 데스크와 같은 `md-gh-token`). 아이폰 홈 화면 앱과 사파리, 기기마다 저장 공간이 따로라 각각 연결해야 한다.
 
 ## 작업할 때 주의
 
