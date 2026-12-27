@@ -176,7 +176,7 @@ SOLAR_TICKERS = {"FSLR", "ENPH", "SEDG", "NXT", "ARRY", "SHLS", "CSIQ", "JKS", "
                  "ASTI", "TE", "MAXN", "RUN", "NOVA", "SOL", "ZEUS", "SNSC"}
 SOLAR_NAME = r"\bsolar|sunpower|sunrun|daqo|jinko"
 SEMI_EXTRA = {"ASML", "ENTG", "ONTO", "MKSI", "CAMT", "NVMI", "ACMR", "AEHR", "COHU", "VECO", "ACLS",
-              "ASYS", "PI", "VSH", "CEVA", "PDFS"}  # 다른 업종으로 분류된 반도체 장비·소재·IP
+              "ASYS", "PI", "VSH", "CEVA", "PDFS", "PXLW", "AMPG", "AEIS", "OLED"}  # 다른 업종으로 분류된 반도체 장비·소재·IP
 NOT_SEMI = {"OSIS", "VIAV", "IPGP", "LASR", "LPTH", "SPCB", "SSM"}  # 나스닥 분류상 반도체지만 실제로는 장비·레이저 등
 
 
@@ -335,17 +335,14 @@ def universe(args) -> pd.DataFrame:
         keep = (lst["Price"].fillna(0) >= args.min_price) & (lst["DollarVol"].fillna(0) >= args.min_dollar_vol / 3)
         if args.min_mcap:
             keep &= lst["MarketCap"].fillna(0) >= args.min_mcap
-        # 반도체는 트레이딩뷰 업종(반도체·생산장비, OTC 포함)까지 넓혀 잡고, 1차 거름에서 빠진 작은 종목도 따로 받는다
+        # 반도체는 상장 목록에 없는 트레이딩뷰 반도체·생산장비 종목(OTC의 해외 반도체 ADR 등)까지 더하고, 1차 거름에서 빠진 작은 종목도 따로 받는다
         # ('반도체' 전 종목 보기용, 주가 $1·하루 거래대금 $0.05M 이상). 태양광(TAN 기준)과 NOT_SEMI 는 반도체로 바꾸지 않는다
         tv = tv_semis()
         if len(tv):
             solar = tv["Symbol"].isin(SOLAR_TICKERS) | tv["Name"].str.contains(SOLAR_NAME, case=False, regex=True)
             tv = tv[~solar & ~tv["Symbol"].isin(NOT_SEMI)]
-            to_semi = lst["Symbol"].isin(tv["Symbol"]) & ~lst["Sector"].isin([SOLAR])
-            changed = lst[to_semi & (lst["Sector"] != SEMI)]["Symbol"].tolist()
-            lst.loc[to_semi, "Sector"] = SEMI
-            if changed:
-                print(f"  트레이딩뷰 기준으로 반도체에 넣은 종목 {len(changed)}개: {', '.join(changed[:60])}")
+            # 이미 상장 목록에 있는 종목의 업종은 바꾸지 않는다: 트레이딩뷰 '반도체' 업종에는 EMS(FLEX·SANM)·연료전지(PLUG·BE)·
+            # 라이다·LED·전력장비(VRT) 등 칩 회사가 아닌 종목이 많이 섞여 있다(2026-12-27 확인). 진짜 반도체는 SEMI_EXTRA 로 넣는다.
             print(f"  트레이딩뷰 반도체·생산장비 {len(tv):,}종목 (거래소: {tv['Exchange'].value_counts().to_dict()})")
         small = lambda d: (d["Price"].fillna(0) >= 1) & (d["DollarVol"].fillna(0) >= 0.05)
         pool = lst[(lst["Sector"] == SEMI) & ~keep & small(lst)][["Symbol", "Name", "Sector"]]
