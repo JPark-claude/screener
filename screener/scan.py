@@ -192,6 +192,42 @@ def refine_sectors(sym: pd.Series, name: pd.Series, sector: pd.Series) -> pd.Ser
     return out.where(~solar, SOLAR)
 
 
+TV_SCAN = "https://scanner.tradingview.com/america/scan"
+TV_SEMI_INDUSTRIES = ["Semiconductors", "Electronic Production Equipment"]  # 트레이딩뷰 업종: 반도체, 반도체·전자 생산장비
+
+
+def tv_semis() -> pd.DataFrame:
+    """트레이딩뷰 스크리너의 미국 시장(NASDAQ·NYSE·AMEX·OTC) 반도체·생산장비 종목.
+    컬럼: Symbol, Name, Exchange, Industry, Price, DollarVol($M). 받지 못하면 빈 표."""
+    import requests
+
+    body = {
+        "columns": ["name", "description", "exchange", "close", "volume", "industry"],
+        "filter": [
+            {"left": "industry", "operation": "in_range", "right": TV_SEMI_INDUSTRIES},
+            {"left": "type", "operation": "in_range", "right": ["stock", "dr"]},
+        ],
+        "options": {"lang": "en"},
+        "markets": ["america"],
+        "range": [0, 3000],
+    }
+    try:
+        js = requests.post(TV_SCAN, json=body, headers=UA, timeout=30).json()
+        rows = [dict(zip(body["columns"], x["d"])) for x in js.get("data", [])]
+    except Exception as e:
+        print(f"  (트레이딩뷰 반도체 목록을 받지 못했습니다: {e})", file=sys.stderr)
+        return pd.DataFrame(columns=["Symbol", "Name", "Exchange", "Industry", "Price", "DollarVol"])
+    d = pd.DataFrame(rows)
+    if d.empty:
+        return pd.DataFrame(columns=["Symbol", "Name", "Exchange", "Industry", "Price", "DollarVol"])
+    d = d[~d["name"].astype(str).str.contains(r"[\^/ ]", regex=True)]
+    price = pd.to_numeric(d["close"], errors="coerce")
+    return pd.DataFrame({
+        "Symbol": d["name"].astype(str), "Name": d["description"].astype(str).str[:40], "Exchange": d["exchange"],
+        "Industry": d["industry"], "Price": price, "DollarVol": price * pd.to_numeric(d["volume"], errors="coerce") / 1e6,
+    }).drop_duplicates("Symbol")
+
+
 def gics_sectors() -> pd.Series:
     """S&P 500 종목의 업종 (반도체 하위업종은 정보기술에서 떼어 '반도체'로)."""
     sp = pd.read_csv(DATA_DIR / "sp500.csv")
@@ -295,9 +331,23 @@ def universe(args) -> pd.DataFrame:
         keep = (lst["Price"].fillna(0) >= args.min_price) & (lst["DollarVol"].fillna(0) >= args.min_dollar_vol / 3)
         if args.min_mcap:
             keep &= lst["MarketCap"].fillna(0) >= args.min_mcap
-        # 반도체는 1차 거름에서 빠진 작은 종목도 따로 받는다 ('반도체' 전 종목 보기용, 주가 $1·하루 거래대금 $0.05M 이상)
-        pool = lst[(lst["Sector"] == SEMI) & ~keep & (lst["Price"].fillna(0) >= 1) & (lst["DollarVol"].fillna(0) >= 0.05)]
-        args._semi_pool = pool[["Symbol", "Name", "Sector"]]
+        # 반도체는 트레이딩뷰 업종(반도체·생산장비, OTC 포함)까지 넓혀 잡고, 1차 거름에서 빠진 작은 종목도 따로 받는다
+        # ('반도체' 전 종목 보기용, 주가 $1·하루 거래대금 $0.05M 이상). 태양광(TAN 기준)과 NOT_SEMI 는 반도체로 바꾸지 않는다
+        tv = tv_semis()
+        if len(tv):
+            solar = tv["Symbol"].isin(SOLAR_TICKERS) | tv["Name"].str.contains(SOLAR_NAME, case=False, regex=True)
+            tv = tv[~solar & ~tv["Symbol"].isin(NOT_SEMI)]
+            to_semi = lst["Symbol"].isin(tv["Symbol"]) & ~lst["Sector"].isin([SOLAR])
+            lst.loc[to_semi, "Sector"] = SEMI
+            print(f"  트레이딩뷰 반도체·생산장비 {len(tv):,}종목 (거래소: {tv['Exchange'].value_counts().to_dict()})")
+        small = lambda d: (d["Price"].fillna(0) >= 1) & (d["DollarVol"].fillna(0) >= 0.05)
+        pool = lst[(lst["Sector"] == SEMI) & ~keep & small(lst)][["Symbol", "Name", "Sector"]]
+        if len(tv):
+            more = tv[~tv["Symbol"].isin(lst["Symbol"]) & small(tv)]
+            pool = pd.concat([pool, more[["Symbol", "Name"]].assign(Sector=SEMI)]).drop_duplicates("Symbol")
+            if len(more):
+                print(f"  상장 목록에 없던 반도체 {len(more)}종목 추가 (OTC 등): {', '.join(more['Symbol'].head(40))}")
+        args._semi_pool = pool
         lst = lst[keep]
         args._listed = n0
         print(f"  상장 보통주 {n0:,}종목 중 가격·거래대금·시총 조건 통과 {len(lst):,}종목")
