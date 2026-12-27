@@ -36,7 +36,7 @@ screener/
                        3·10·15·30·120·240분으로 묶는다. 시각은 거래소 현지 시각을 UTC처럼 넣은 초. 파일은 scan.py fetch_intraday·report.write_intraday
   data/us_listings.csv 상장 목록 비상용 내장본
   data/sp500.csv       S&P 500 목록(GICS 섹터)
-  data/theme_etfs.csv  세부 섹터·테마 ETF 100개 (그룹,티커,이름) — 여기서 더하거나 뺌
+  data/theme_etfs.csv  세부 섹터·테마 ETF 99개 (그룹,티커,이름) — 여기서 더하거나 뺌
   data/watchlist.json  관심종목 티커 목록. 페이지의 '4. 관심종목'에서 GitHub 토큰(md-gh-token, 마켓 데스크에서 연결)으로 저장된다.
                        scan.py load_watchlist()가 이 파일과 마켓 데스크 tickers.json을 합쳐, 신호·거래대금 기준과 상관없이
                        차트(c/<티커>.json)와 latest.json 의 "watch" 항목을 만든다
