@@ -55,6 +55,7 @@ h2{font-size:24px;line-height:1.15;font-weight:800;font-stretch:108%;margin:0 0 
 .tg{border-top:2px solid var(--ink)}
 .tg .gh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 10px;align-items:baseline;padding:8px 0 4px}
 .tg .gh b{font-size:17px;white-space:nowrap}
+.tmore{display:block;width:100%;margin-top:6px;min-height:40px;font:inherit;font-size:14px;font-weight:700;border:1px solid var(--line);background:none;color:var(--ink);border-radius:4px;cursor:pointer}
 .tg .gh span{font-size:13px;color:var(--mut)}
 .tr{display:grid;grid-template-columns:3.6em minmax(0,1fr) 4em 2.6em;gap:8px;align-items:center;padding:7px 2px;border-bottom:1px solid var(--line);cursor:pointer;font-size:15px}
 .tr:hover{background:var(--soft)}
@@ -654,6 +655,7 @@ const L = [...S, ...SM.filter(x => !S.some(s => s.t === x.t))];
 const SPECIAL = {'반도체': s => s.s === '반도체' || (GRP.get(s.t) || []).includes('반도체'), '광통신': s => (GRP.get(s.t) || []).includes('광통신')};
 const secOk = (s, sec) => !sec || (SPECIAL[sec] ? SPECIAL[sec](s) : (s.s || '-') === sec);
 let SG = null;  /* 3. 종목의 '한 화면에 보기' (아래에서 만든다) */
+const SMAX = 10;  /* 한 화면에 한 번에 띄우는 차트 수 */
 const secLabel = s => (GRP.get(s.t) || []).includes('광통신') && s.s !== '반도체' ? '광통신' : ko(s.s || '-');
 const nBuy = S.filter(s => s.sc > 0).length, nSell = S.filter(s => s.sc < 0).length;
 const secs = {};
@@ -759,6 +761,7 @@ function holdings(x, open = hopen) {
   const tw = H.reduce((t, h) => t + h.w, 0);
   return `<div class="hl"><div class="hh"><span>상위 ${H.length}개 구성종목 · 비중 합 ${tw.toFixed(0)}% · 행을 누르면 차트</span><span>${x.hs != null ? '비중 가중 점수 <b class="num ' + cls(x.hs) + '">' + sgn(x.hs) + '</b> · ' : ''}비중 · 20일 · 점수</span></div>${rows}</div>`;
 }
+const TMAX = 5, texp = new Set();  /* 2-2 그룹마다 처음 보이는 ETF 수, 펼친 그룹 */
 function renderThemes() {
   if (!TH.length) { $('themes-sec').hidden = true; return; }
   disposeCharts($('tgrid'));
@@ -771,7 +774,15 @@ function renderThemes() {
     const all = [...TH].sort(key), h = Math.ceil(all.length / 2);
     groups = [['강한 쪽', all.slice(0, h), null], ['약한 쪽', all.slice(h), null]];
   }
-  $('tgrid').innerHTML = groups.map(([k, v, avg]) => `<div class="tg"><div class="gh"><b>${esc(k)}</b><span>${avg != null ? '평균 점수 <b class="num ' + cls(avg) + '">' + avg.toFixed(1) + '</b> · ' : ''}${v.length}개 · 20일 수익률 · 점수</span></div>${v.map(trow).join('')}</div>`).join('');
+  /* 그룹별 보기에서는 그룹마다 위 TMAX개만 보이고 '더 보기'로 나머지를 연다 (열어 둔 ETF는 항상 보임) */
+  const part = (k, v) => {
+    if (tmode !== 'grp' || v.length <= TMAX) return [v, ''];
+    if (texp.has(k)) return [v, `<button class="tmore" data-tm="${esc(k)}">접기</button>`];
+    const vis = v.filter((x, i) => i < TMAX || x.etf === topen);
+    return [vis, `<button class="tmore" data-tm="${esc(k)}">나머지 ${v.length - vis.length}개 더 보기</button>`];
+  };
+  $('tgrid').innerHTML = groups.map(([k, v, avg]) => { const [vis, btn] = part(k, v);
+    return `<div class="tg"><div class="gh"><b>${esc(k)}</b><span>${avg != null ? '평균 점수 <b class="num ' + cls(avg) + '">' + avg.toFixed(1) + '</b> · ' : ''}${v.length}개 · 20일 수익률 · 점수</span></div>${vis.map(trow).join('')}${btn}</div>`; }).join('');
   mountCharts($('tgrid'));
 }
 const best = [...TH].sort((a, b) => b.sc - a.sc || (b.r20 ?? 0) - (a.r20 ?? 0));
@@ -783,6 +794,8 @@ const htoggle = r => { hopen = hopen === r.dataset.h ? null : r.dataset.h; rende
 $('tgrid').addEventListener('click', e => {
   const j = e.target.closest('[data-jump]');
   if (j) { e.preventDefault(); jumpTo(j.dataset.jump); return; }
+  const m = e.target.closest('[data-tm]');
+  if (m) { const k = m.dataset.tm; texp.has(k) ? texp.delete(k) : texp.add(k); renderThemes(); return; }
   if (e.target.closest('.cbox')) return;
   const h = e.target.closest('.hr[data-h]'); if (h) { htoggle(h); return; }
   const r = e.target.closest('.tr'); if (r) ttoggle(r);
@@ -823,7 +836,7 @@ function detail(s) {
 function render() {
   disposeCharts($('list'));
   const r = filtered();
-  $('count').textContent = `${fmt(r.length, 0)}종목` + (r.length > shown ? ` 중 ${shown}종목 표시` : '') + (r.length > 24 ? ` · 한 화면에는 위에서 24종목` : '');
+  $('count').textContent = `${fmt(r.length, 0)}종목` + (r.length > shown ? ` 중 ${shown}종목 표시` : '') + (r.length > SMAX ? ` · 한 화면에는 위에서 ${SMAX}종목` : '');
   $('list').innerHTML = r.length ? r.slice(0, shown).map(s => `<div class="row" tabindex="0" data-t="${esc(s.t)}" aria-expanded="${open === s.t}">
       <div><div class="tk">${starBtn(s.t)}${esc(s.t)}</div><div class="nm">${esc(s.n)} · ${esc(secLabel(s))}</div></div>
       <div class="sg chips" style="margin:0">${s.sig.length ? chips(s.sig) : '<span class="wnote">최근 신호 없음</span>'}</div>
@@ -1019,7 +1032,6 @@ render();
 
 /* 3. 종목: 보이는 종목 한 화면에 보기 (위에서 SMAX종목까지) */
 for (const x of L) if (!WINFO.has(x.t)) WINFO.set(x.t, x);
-const SMAX = 24;  /* 한 화면에 한 번에 띄우는 차트 수 (휴대폰 부담) */
 SG = makeGrid('s');
 SG.list = () => filtered().slice(0, SMAX).map(x => x.t);
 $('s-multi').onclick = () => { SG.render(); $('smulti').scrollIntoView({block: 'start'}); };
