@@ -202,7 +202,7 @@ def tv_semis() -> pd.DataFrame:
     import requests
 
     body = {
-        "columns": ["name", "description", "exchange", "close", "volume", "industry"],
+        "columns": ["name", "description", "exchange", "close", "volume", "industry", "subtype"],
         "filter": [
             {"left": "industry", "operation": "in_range", "right": TV_SEMI_INDUSTRIES},
             {"left": "type", "operation": "in_range", "right": ["stock", "dr"]},
@@ -220,7 +220,11 @@ def tv_semis() -> pd.DataFrame:
     d = pd.DataFrame(rows)
     if d.empty:
         return pd.DataFrame(columns=["Symbol", "Name", "Exchange", "Industry", "Price", "DollarVol"])
-    d = d[~d["name"].astype(str).str.contains(r"[\^/ ]", regex=True)]
+    d = d[~d["name"].astype(str).str.contains(r"[\^/ ]", regex=True) & (d["subtype"].fillna("") != "preferred")]
+    # 같은 회사의 OTC 원주(F)·ADR(Y)이 겹치면 거래대금이 큰 하나만 (예: ASML과 ASMLF, KXIAY와 KXHCF)
+    key = d["description"].astype(str).str.lower().str.replace(r"[^a-z0-9 ]", "", regex=True).str.split().str[:2].str.join(" ")
+    d = d.assign(_k=key, _dv=pd.to_numeric(d["close"], errors="coerce") * pd.to_numeric(d["volume"], errors="coerce"))
+    d = d.sort_values("_dv", ascending=False).drop_duplicates("_k")
     price = pd.to_numeric(d["close"], errors="coerce")
     return pd.DataFrame({
         "Symbol": d["name"].astype(str), "Name": d["description"].astype(str).str[:40], "Exchange": d["exchange"],
@@ -338,7 +342,10 @@ def universe(args) -> pd.DataFrame:
             solar = tv["Symbol"].isin(SOLAR_TICKERS) | tv["Name"].str.contains(SOLAR_NAME, case=False, regex=True)
             tv = tv[~solar & ~tv["Symbol"].isin(NOT_SEMI)]
             to_semi = lst["Symbol"].isin(tv["Symbol"]) & ~lst["Sector"].isin([SOLAR])
+            changed = lst[to_semi & (lst["Sector"] != SEMI)]["Symbol"].tolist()
             lst.loc[to_semi, "Sector"] = SEMI
+            if changed:
+                print(f"  트레이딩뷰 기준으로 반도체에 넣은 종목 {len(changed)}개: {', '.join(changed[:60])}")
             print(f"  트레이딩뷰 반도체·생산장비 {len(tv):,}종목 (거래소: {tv['Exchange'].value_counts().to_dict()})")
         small = lambda d: (d["Price"].fillna(0) >= 1) & (d["DollarVol"].fillna(0) >= 0.05)
         pool = lst[(lst["Sector"] == SEMI) & ~keep & small(lst)][["Symbol", "Name", "Sector"]]
