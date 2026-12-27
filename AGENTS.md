@@ -103,6 +103,7 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
 - 사용자의 선은 브라우저 localStorage의 `screener-draw:<티커>`(동기화를 켰으면 Gist에도)에 있으므로, 이 키나 모양 형식(draw.js 맨 위 설명)을
   바꾸면 이미 그어 둔 선이 사라진다. 바꿀 때는 옛 형식도 읽게 한다. 동기화는 사용자의 비밀 Gist를 쓴다.
   토큰은 사용자가 페이지에 직접 넣어 브라우저에만 두며, 코드·문서·로그에 남기지 않는다.
+- `screener/data/watchlist.json`은 사용자가 페이지에서 저장하는 파일이다. 시험하느라 바꿨다면 커밋 전에 반드시 원래대로 되돌리고(`git checkout -- screener/data/watchlist.json`), push 전 `git pull --rebase` 뒤에도 사용자의 최신 목록이 남아 있는지 확인한다.
 - 신호 로직(`signals.py`)을 고치면 `tests/test_signals.py`가 깨지지 않는지 확인하고, 필요하면 사례 테스트를 추가한다.
 - 장중에는 Yahoo의 미확정 오늘 봉이 들어간다(페이지에 '장중' 표시). 종가 확정 전 신호는 바뀔 수 있다.
 - GitHub 예약 실행은 몇 분~수십 분 늦을 수 있다. 지연은 버그가 아니다.
