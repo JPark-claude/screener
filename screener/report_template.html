@@ -254,7 +254,7 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2>3. 종목</h2>
-  <p class="sub">섹터에서 반도체·광통신을 고르면 신호가 없는 종목까지 모두 나옵니다. 행을 누르면 차트와 신호 설명이 열립니다. 차트는 끌어서 과거로 이동하고, 마우스 휠이나 두 손가락으로 확대·축소합니다.</p>
+  <p class="sub">섹터에서 반도체를 고르면 광통신을 포함해 신호가 없는 종목까지 모두 나옵니다. 행을 누르면 차트와 신호 설명이 열립니다. 차트는 끌어서 과거로 이동하고, 마우스 휠이나 두 손가락으로 확대·축소합니다.</p>
   <div class="ctl">
     <div class="seg" role="group" aria-label="구분">
       <button id="v-buy" aria-pressed="true">매수 후보</button><button id="v-sell" aria-pressed="false">매도·회피</button><button id="v-all" aria-pressed="false">전체</button>
@@ -652,7 +652,7 @@ const S = D.stocks;
 const SM = D.semis || [];
 const GRP = new Map(SM.map(x => [x.t, x.g || []]));
 const L = [...S, ...SM.filter(x => !S.some(s => s.t === x.t))];
-const SPECIAL = {'반도체': s => s.s === '반도체' || (GRP.get(s.t) || []).includes('반도체'), '광통신': s => (GRP.get(s.t) || []).includes('광통신')};
+const SPECIAL = {'반도체': s => s.s === '반도체' || (GRP.get(s.t) || []).length > 0};  /* 반도체(SOXX 기준)와 광통신을 한데 묶는다 */
 const secOk = (s, sec) => !sec || (SPECIAL[sec] ? SPECIAL[sec](s) : (s.s || '-') === sec);
 let SG = null;  /* 3. 종목의 '한 화면에 보기' (아래에서 만든다) */
 const SMAX = 10;  /* 한 화면에 한 번에 띄우는 차트 수 */
@@ -819,7 +819,7 @@ const fillSig = () => {
   $('f-sig').value = opts.some(l => l.name === prev) ? prev : '';
 };
 { const n = k => L.filter(s => secOk(s, k)).length;
-  $('f-sec').innerHTML = `<option value="">모든 섹터</option>` + ['반도체', '광통신'].filter(n).map(k => `<option value="${k}">${k} 전 종목 (${n(k)})</option>`).join('')
+  $('f-sec').innerHTML = `<option value="">모든 섹터</option>` + ['반도체'].filter(n).map(k => `<option value="${k}">${k} (${n(k)})</option>`).join('')
     + Object.keys(secs).filter(k => k !== '반도체').sort((a, b) => ko(a).localeCompare(ko(b), 'ko')).map(k => `<option value="${esc(k)}">${esc(ko(k))} (${secs[k].n})</option>`).join(''); }
 let view = 'buy', shown = 50, open = null;
 fillSig();

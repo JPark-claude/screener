@@ -175,7 +175,8 @@ SEMI, SOLAR = "반도체", "태양광"
 SOLAR_TICKERS = {"FSLR", "ENPH", "SEDG", "NXT", "ARRY", "SHLS", "CSIQ", "JKS", "DQ", "SPWR", "TYGO", "FTCI",
                  "ASTI", "TE", "MAXN", "RUN", "NOVA", "SOL", "ZEUS", "SNSC"}
 SOLAR_NAME = r"\bsolar|sunpower|sunrun|daqo|jinko"
-SEMI_EXTRA = {"ASML", "ENTG", "ONTO", "MKSI", "CAMT", "NVMI", "ACMR", "AEHR", "COHU", "VECO", "ACLS"}  # 다른 업종으로 분류된 반도체 장비·소재
+SEMI_EXTRA = {"ASML", "ENTG", "ONTO", "MKSI", "CAMT", "NVMI", "ACMR", "AEHR", "COHU", "VECO", "ACLS",
+              "ASYS", "PI", "VSH", "CEVA", "PDFS"}  # 다른 업종으로 분류된 반도체 장비·소재·IP
 NOT_SEMI = {"OSIS", "VIAV", "IPGP", "LASR", "LPTH", "SPCB", "SSM"}  # 나스닥 분류상 반도체지만 실제로는 장비·레이저 등
 
 
@@ -294,6 +295,9 @@ def universe(args) -> pd.DataFrame:
         keep = (lst["Price"].fillna(0) >= args.min_price) & (lst["DollarVol"].fillna(0) >= args.min_dollar_vol / 3)
         if args.min_mcap:
             keep &= lst["MarketCap"].fillna(0) >= args.min_mcap
+        # 반도체는 1차 거름에서 빠진 작은 종목도 따로 받는다 ('반도체' 전 종목 보기용, 주가 $1·하루 거래대금 $0.05M 이상)
+        pool = lst[(lst["Sector"] == SEMI) & ~keep & (lst["Price"].fillna(0) >= 1) & (lst["DollarVol"].fillna(0) >= 0.05)]
+        args._semi_pool = pool[["Symbol", "Name", "Sector"]]
         lst = lst[keep]
         args._listed = n0
         print(f"  상장 보통주 {n0:,}종목 중 가격·거래대금·시총 조건 통과 {len(lst):,}종목")
@@ -532,9 +536,15 @@ def run(args) -> pd.DataFrame:
         sys.exit(f"시세를 받은 종목이 너무 적습니다: {len(prices):,}/{len(uni):,}")
     if len(prices) < len(uni):
         print(f"  시세를 받은 종목 {len(prices):,} / {len(uni):,} (상장 1년 미만·거래정지 등은 빠짐)")
-    meta = uni.set_index("Symbol")
+    pool = getattr(args, "_semi_pool", None)
+    if pool is not None and len(pool):
+        pool = pool[~pool["Symbol"].isin(uni["Symbol"])]
+        meta = pd.concat([uni[["Symbol", "Name", "Sector"]], pool]).drop_duplicates("Symbol").set_index("Symbol")
+    else:
+        pool, meta = None, uni.set_index("Symbol")
     wset = set(watch)
-    missing = [t for t in dict.fromkeys(watch + OPTICAL) if t not in prices]
+    extra = pool["Symbol"].tolist() if pool is not None else []
+    missing = [t for t in dict.fromkeys(watch + OPTICAL + extra) if t not in prices]
     wprices = fetch_prices(missing, args.years, args.csv_dir) if missing else {}
     if watch:
         print(f"  관심종목 {len(watch)}개 (스캔 목록 밖에서 {len(wprices)}개 추가로 받음)")
