@@ -210,6 +210,9 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
 .wgrid .cv{height:320px}
 .wgrid.c3 .cv{height:260px}
 .wgrid.c2 .key,.wgrid.c3 .key{display:none}
+.wgrid .cbar,.wgrid .dbar{display:none}
+.gctl{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px;position:sticky;top:0;z-index:3;background:var(--bg);padding:6px 0;border-bottom:1px solid var(--line)}
+.wbig{margin-left:auto;border:1.5px solid var(--ink);background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:700;border-radius:4px;padding:2px 10px;cursor:pointer;min-height:32px}
 .wgrid.c3 .cbar .rseg{display:none}
 @media(max-width:900px){.wgrid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.wgrid,.wgrid.c3{grid-template-columns:minmax(0,1fr)}.wgrid .cv,.wgrid.c3 .cv{height:280px}#w-cols{display:none}
@@ -246,6 +249,26 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
   <p class="sub" id="tlede">메모리, 사이버보안, 원자력처럼 좁은 테마로 돈이 어디에 몰리는지 봅니다. 행을 누르면 차트가 열립니다.</p>
   <div class="seg tseg" role="group" aria-label="테마 정렬"><button id="t-grp" aria-pressed="true">그룹별</button><button id="t-score" aria-pressed="false">점수순</button><button id="t-r20" aria-pressed="false">20일 수익률순</button></div>
   <div class="tgrid" id="tgrid"></div>
+</div></section>
+
+<section class="band" style="padding-top:0" id="semi-sec"><div class="wrap">
+  <h2>2-3. 반도체·광통신 전 종목</h2>
+  <p class="sub" id="s-lede">신호가 없어도 반도체(SOXX 기준, 장비·소재 포함)와 광통신 종목을 모두 담았습니다. 행을 누르면 차트가 열리고, 보이는 종목을 한 화면에 나란히 볼 수 있습니다.</p>
+  <div class="ctl">
+    <div class="seg" role="group" aria-label="구분" id="s-grp"><button data-g="반도체" aria-pressed="true">반도체</button><button data-g="광통신" aria-pressed="false">광통신</button><button data-g="" aria-pressed="false">전체</button></div>
+    <select id="s-sort" aria-label="정렬"><option value="sc">점수순</option><option value="r20">20일 수익률순</option><option value="dv">거래대금순</option><option value="t">티커순</option></select>
+    <input type="search" id="s-q" placeholder="티커나 이름 검색" aria-label="반도체·광통신 검색">
+  </div>
+  <div class="ctl"><button class="wbtn main" id="s-multi">보이는 종목 한 화면에 보기</button><span class="count" id="s-count" style="margin:0"></span></div>
+  <div id="smulti" hidden>
+    <div class="ctl whead"><b id="s-mt"></b>
+      <div class="seg" role="group" aria-label="열 수" id="s-cols"><button data-c="1" aria-pressed="false">1열</button><button data-c="2" aria-pressed="true">2열</button><button data-c="3" aria-pressed="false">3열</button></div>
+      <button class="wbtn" id="s-close">닫기</button></div>
+    <div class="gctl" id="s-gctl"></div>
+    <div class="wgrid c2" id="sgrid"></div>
+  </div>
+  <div class="list" id="slist"></div>
+  <button class="more" id="s-more" hidden>50종목 더 보기</button>
 </div></section>
 
 <section class="band" style="padding-top:0"><div class="wrap">
@@ -290,6 +313,7 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
     <div class="ctl whead"><b id="w-mt"></b>
       <div class="seg" role="group" aria-label="열 수" id="w-cols"><button data-c="1" aria-pressed="false">1열</button><button data-c="2" aria-pressed="true">2열</button><button data-c="3" aria-pressed="false">3열</button></div>
       <button class="wbtn" id="w-close">닫기</button></div>
+    <div class="gctl" id="w-gctl"></div>
     <div class="wgrid c2" id="wgrid"></div>
   </div>
   <div class="list" id="wlist"></div>
@@ -839,7 +863,7 @@ const normT = v => String(v || '').trim().toUpperCase().replace(/[^A-Z0-9.\-^]/g
 let W = lsGet(WKEY, null);
 if (!Array.isArray(W)) { W = (D.watch || []).map(w => w.t); lsSet(WKEY, W); }
 let WS = new Set(lsGet(WSEL, []).filter(t => W.includes(t)));
-let wcols = lsGet(WCOLS, 2), wopen = null, wmulti = false;
+let wopen = null;
 const inWatch = t => W.includes(t);
 const starBtn = t => `<button class="star" data-star="${esc(t)}" aria-pressed="${inWatch(t)}" aria-label="${esc(t)} 관심종목 ${inWatch(t) ? '빼기' : '담기'}" title="관심종목 ${inWatch(t) ? '빼기' : '담기'}">${inWatch(t) ? '★' : '☆'}</button>`;
 const saveW = () => { lsSet(WKEY, W); lsSet(WSEL, [...WS]); $('w-n').textContent = W.length; schedulePush(); };
@@ -847,7 +871,7 @@ function toggleWatch(t) {
   if (!t) return;
   if (inWatch(t)) { W = W.filter(x => x !== t); WS.delete(t); if (wopen === t) wopen = null; }
   else W.push(t);
-  saveW(); renderWatch(); render();
+  saveW(); renderWatch(); render(); if (typeof renderSemis === 'function') renderSemis();
 }
 
 /* GitHub 저장 (토큰이 있을 때만, 바꾼 뒤 4초 모아서 한 번) */
@@ -906,23 +930,56 @@ function renderWatch() {
   $('w-count').textContent = W.length ? `${W.length}종목 · 체크한 ${n}종목` : '';
   $('wlist').innerHTML = W.length ? W.map(wrow).join('') : '<p class="empty">아직 담은 종목이 없어요. 위 목록의 ☆을 누르거나 티커를 입력해 담으세요.</p>';
   mountCharts($('wlist'));
-  if (wmulti) renderMulti();
+  if (WG.open) renderMulti();
 }
-function renderMulti() {
-  disposeCharts($('wgrid'));
-  const ts = W.filter(t => WS.has(t) && WINFO.has(t));
-  if (!ts.length) { closeMulti(); return; }
-  $('wmulti').hidden = false;
-  $('w-mt').textContent = `${ts.length}종목 나란히 보기`;
-  for (const b of $('w-cols').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === wcols);
-  $('wgrid').style.setProperty('--wc', wcols);
-  $('wgrid').className = 'wgrid c' + wcols;
-  $('wgrid').innerHTML = ts.map(t => { const s = WINFO.get(t);
-    return `<div class="wcell"><div class="whd"><b>${esc(t)}</b><span class="nm">${esc(s.n)}</span><span class="num">$${fmt(s.p)}</span><b class="num ${cls(s.sc)}">${sgn(s.sc)}</b></div>
-      <div class="wst">${esc(s.st.split(' /')[0])}${s.sig.length ? ' · ' + esc(s.sig.map(x => x[0]).join(', ')) : ''}</div>${chartBox(t, t + ' ' + s.n)}</div>`; }).join('');
-  mountCharts($('wgrid'));
+/* 한 화면 보기: 차트마다 있던 봉 종류·기간·신호 버튼을 숨기고, 위의 버튼 한 줄로 모든 차트를 같이 바꾼다 */
+const gctlHtml = () => `<div class="seg sm" role="group" aria-label="모든 차트 봉 종류"><select class="isel${periodPref[0] === 'i' ? ' on' : ''}" data-gi aria-label="분봉"><option value="">분봉</option>${IN.MINS.map(m => `<option value="i${m}"${periodPref === 'i' + m ? ' selected' : ''}>${m}분</option>`).join('')}</select>${PERIODS.map(([k, n]) => `<button data-gp="${k}" aria-pressed="${k === periodPref}">${n}</button>`).join('')}</div>
+  <div class="seg sm" role="group" aria-label="모든 차트 기간">${RANGES.map(([n, d]) => `<button data-gr="${d}" aria-pressed="${d === rangeBy[periodPref]}">${n}</button>`).join('')}</div>
+  <div class="seg sm" role="group" aria-label="과거 신호 표시"><button data-gm="b" aria-pressed="${markPref.b}">매수 신호</button><button data-gm="s" aria-pressed="${markPref.s}">매도·주의</button></div>`;
+function wireGctl(ctl, grid) {
+  const boxes = () => [...grid.querySelectorAll('.cbox')];
+  const sync = () => { ctl.innerHTML = gctlHtml(); };
+  ctl.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.gp) { periodPref = b.dataset.gp; for (const x of boxes()) x.querySelector(`.cbar [data-p="${b.dataset.gp}"]`)?.click(); }
+    else if (b.dataset.gr != null) { rangeBy[periodPref] = +b.dataset.gr; for (const x of boxes()) x.querySelector(`.cbar [data-r="${b.dataset.gr}"]`)?.click(); }
+    else if (b.dataset.gm) { const m = b.dataset.gm, want = !markPref[m]; for (const x of boxes()) { const btn = x.querySelector(`.cbar [data-m="${m}"]`); if (btn) { markPref[m] = !want; btn.click(); } } markPref[m] = want; }
+    sync();
+  });
+  ctl.addEventListener('change', e => {
+    const sel = e.target.closest('[data-gi]'); if (!sel || !sel.value) return;
+    periodPref = sel.value;
+    for (const x of boxes()) { const s2 = x.querySelector('.cbar .isel'); if (s2) { s2.value = sel.value; s2.dispatchEvent(new Event('change')); } }
+    sync();
+  });
+  return sync;
 }
-const closeMulti = () => { wmulti = false; disposeCharts($('wgrid')); $('wgrid').innerHTML = ''; $('wmulti').hidden = true; };
+function makeGrid(p) {
+  const st = {cols: lsGet('screener-' + p + '-cols', 2), open: false, list: () => []};
+  const root = $(p + 'multi'), grid = $(p + 'grid'), syncG = wireGctl($(p + '-gctl'), grid);
+  st.render = () => {
+    disposeCharts(grid);
+    const ts = st.list();
+    if (!ts.length) { st.close(); return; }
+    st.open = true; root.hidden = false;
+    $(p + '-mt').textContent = `${ts.length}종목 나란히 보기`;
+    for (const b of $(p + '-cols').querySelectorAll('button')) b.setAttribute('aria-pressed', +b.dataset.c === st.cols);
+    grid.style.setProperty('--wc', st.cols); grid.className = 'wgrid c' + st.cols;
+    syncG();
+    grid.innerHTML = ts.map(t => { const s = WINFO.get(t);
+      return `<div class="wcell"><div class="whd"><b>${esc(t)}</b><span class="nm">${esc(s.n)}</span><span class="num">$${fmt(s.p)}</span><b class="num ${cls(s.sc)}">${sgn(s.sc)}</b><button class="wbig" data-big="${esc(t)}" aria-label="${esc(t)} 크게 보기">크게</button></div>
+        <div class="wst">${esc(s.st.split(' /')[0])}${s.sig.length ? ' · ' + esc(s.sig.map(x => x[0]).join(', ')) : ''}</div>${chartBox(t, t + ' ' + s.n)}</div>`; }).join('');
+    mountCharts(grid);
+  };
+  st.close = () => { st.open = false; disposeCharts(grid); grid.innerHTML = ''; root.hidden = true; };
+  $(p + '-cols').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; st.cols = +b.dataset.c; lsSet('screener-' + p + '-cols', st.cols); st.render(); });
+  $(p + '-close').onclick = st.close;
+  return st;
+}
+const WG = makeGrid('w');
+WG.list = () => W.filter(t => WS.has(t) && WINFO.has(t));
+const renderMulti = () => WG.render();
+const closeMulti = () => WG.close();
 
 $('w-n').textContent = W.length;
 $('w-tok-save').onclick = () => {
@@ -946,9 +1003,7 @@ $('w-md').onclick = () => {
   if (!add.length) { wsync('더 불러올 마켓 데스크 관심 종목이 없어요.'); return; }
   W.push(...add); saveW(); renderWatch(); render(); wsync(`마켓 데스크 관심 종목 ${add.length}개를 담았어요.`);
 };
-$('w-multi').onclick = () => { wmulti = true; renderMulti(); $('wmulti').scrollIntoView({block: 'start'}); };
-$('w-close').onclick = closeMulti;
-$('w-cols').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (!b) return; wcols = +b.dataset.c; lsSet(WCOLS, wcols); renderMulti(); });
+$('w-multi').onclick = () => { renderMulti(); $('wmulti').scrollIntoView({block: 'start'}); };
 $('wlist').addEventListener('click', e => {
   const c = e.target.closest('input[data-sel]');
   if (c) { if (c.checked) WS.add(c.dataset.sel); else WS.delete(c.dataset.sel); lsSet(WSEL, [...WS]); renderWatch(); return; }
@@ -961,6 +1016,44 @@ $('wlist').addEventListener('keydown', e => { const r = e.target.closest('.wrow[
 document.addEventListener('click', e => { const b = e.target.closest('[data-star]'); if (b) { e.stopPropagation(); toggleWatch(b.dataset.star); } }, true);
 renderWatch();
 render();
+
+/* 2-3. 반도체·광통신 전 종목 */
+const SM = D.semis || [];
+for (const x of SM) if (!WINFO.has(x.t)) WINFO.set(x.t, x);
+let sgrp = '반도체', sshown = 50, sopen = null;
+const SMAX = 24;  /* 한 화면에 한 번에 띄우는 차트 수 (휴대폰 부담) */
+const sfiltered = () => {
+  const q = $('s-q').value.trim().toLowerCase(), key = $('s-sort').value;
+  const r = SM.filter(x => (!sgrp || (x.g || []).includes(sgrp)) && (!q || x.t.toLowerCase().includes(q) || (x.n || '').toLowerCase().includes(q)));
+  const by = {sc: (a, b) => b.sc - a.sc || (b.r20 ?? -1e9) - (a.r20 ?? -1e9), r20: (a, b) => (b.r20 ?? -1e9) - (a.r20 ?? -1e9), dv: (a, b) => (b.dv ?? 0) - (a.dv ?? 0), t: (a, b) => a.t.localeCompare(b.t)};
+  return r.sort(by[key] || by.sc);
+};
+function renderSemis() {
+  if (!SM.length) { $('semi-sec').hidden = true; return; }
+  disposeCharts($('slist'));
+  const r = sfiltered();
+  $('s-count').textContent = `${fmt(r.length, 0)}종목` + (r.length > SMAX ? ` · 한 화면에는 위에서 ${SMAX}종목` : '');
+  $('s-multi').disabled = !r.length;
+  for (const b of $('s-grp').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.g === sgrp);
+  $('slist').innerHTML = r.length ? r.slice(0, sshown).map(x => `<div class="row" tabindex="0" data-st="${esc(x.t)}" aria-expanded="${sopen === x.t}">
+      <div><div class="tk">${starBtn(x.t)}${esc(x.t)}</div><div class="nm">${esc(x.n)} · ${esc((x.g || []).join('·'))}</div></div>
+      <div class="sg chips" style="margin:0">${x.sig.length ? chips(x.sig) : '<span class="wnote">최근 신호 없음</span>'}</div>
+      <div class="pr num">$${fmt(x.p)}<small>20일 ${x.r20 == null ? '–' : (x.r20 > 0 ? '+' : '') + x.r20.toFixed(1) + '%'}</small></div>
+      <div class="sc num ${cls(x.sc)}">${sgn(x.sc)}</div></div>${sopen === x.t ? detail(x) : ''}`).join('') : '<p class="empty">조건에 맞는 종목이 없습니다.</p>';
+  $('s-more').hidden = r.length <= sshown;
+  mountCharts($('slist'));
+}
+const SG = makeGrid('s');
+SG.list = () => sfiltered().slice(0, SMAX).map(x => x.t);
+$('s-grp').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (!b) return; sgrp = b.dataset.g; sshown = 50; sopen = null; renderSemis(); if (SG.open) SG.render(); });
+$('s-sort').onchange = () => { sshown = 50; renderSemis(); if (SG.open) SG.render(); };
+$('s-q').oninput = () => { sshown = 50; sopen = null; renderSemis(); };
+$('s-more').onclick = () => { sshown += 50; renderSemis(); };
+$('s-multi').onclick = () => { SG.render(); $('smulti').scrollIntoView({block: 'start'}); };
+const stoggle = row => { sopen = sopen === row.dataset.st ? null : row.dataset.st; renderSemis(); };
+$('slist').addEventListener('click', e => { if (e.target.closest('.det')) return; const row = e.target.closest('.row[data-st]'); if (row) stoggle(row); });
+$('slist').addEventListener('keydown', e => { const row = e.target.closest('.row[data-st]'); if (row && e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); stoggle(row); } });
+renderSemis();
 
 if (location.hostname.endsWith('github.io')) $('csv').hidden = false;
 /* 신호 설명 */

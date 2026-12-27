@@ -442,6 +442,9 @@ def _summary_line(label: str, r: dict) -> str:
     return line
 
 
+# 광통신(광트랜시버·광부품·레이저·광섬유·광 네트워크·SiPh) 종목. 반도체 분류와 겹치는 종목도 있다.
+OPTICAL = ["COHR", "LITE", "FN", "CIEN", "AAOI", "POET", "LWLG", "GLW", "ANET", "CRDO", "ALAB", "MRVL", "AVGO",
+           "AXTI", "IPGP", "VIAV", "MTSI", "SMTC", "TSEM", "LASR", "LPTH", "EMKR", "CLFD", "ADTN", "NOK", "CSCO", "SIVE"]
 WATCH_FILE = Path(__file__).parent / "data" / "watchlist.json"
 MARKET_DESK_TICKERS = "https://jpark-claude.github.io/tickers.json"
 
@@ -531,11 +534,12 @@ def run(args) -> pd.DataFrame:
         print(f"  시세를 받은 종목 {len(prices):,} / {len(uni):,} (상장 1년 미만·거래정지 등은 빠짐)")
     meta = uni.set_index("Symbol")
     wset = set(watch)
-    missing = [t for t in watch if t not in prices]
+    missing = [t for t in dict.fromkeys(watch + OPTICAL) if t not in prices]
     wprices = fetch_prices(missing, args.years, args.csv_dir) if missing else {}
     if watch:
         print(f"  관심종목 {len(watch)}개 (스캔 목록 밖에서 {len(wprices)}개 추가로 받음)")
     args._watch = []  # 관심종목은 신호·거래대금 기준과 상관없이 담는다
+    anal = {}  # 분석 결과 재사용 {티커: (결과, 거래대금)}
 
     rows = []
     for sym, df in list(prices.items()) + list(wprices.items()):
@@ -546,11 +550,13 @@ def run(args) -> pd.DataFrame:
             if not is_watch:
                 continue
             r = analyze(df, cfg)
+            anal[sym] = (r, dollar_vol)
             sec = meta.at[sym, "Sector"] if sym in meta.index else "-"
             args._watch.append(_watch_entry(sym, meta, sec, r, dollar_vol))
             charts[sym] = (df, r["history"])
             continue
         r = analyze(df, cfg)
+        anal[sym] = (r, dollar_vol)
         if is_watch:
             sec0 = meta.at[sym, "Sector"] if sym in meta.index else "-"
             args._watch.append(_watch_entry(sym, meta, sec0, r, dollar_vol))
@@ -576,6 +582,27 @@ def run(args) -> pd.DataFrame:
                 "_hist": r["history"],
             }
         )
+    # 반도체(SOXX 기준)·광통신 전 종목: 신호·거래대금 기준과 상관없이 차트와 상태를 만든다 (주가 $1 미만·거래 거의 없는 종목만 뺀다)
+    opt = set(OPTICAL)
+    args._semis = []
+    for sym, df in list(prices.items()) + list(wprices.items()):
+        sec = meta.at[sym, "Sector"] if sym in meta.index else "-"
+        if sec != SEMI and sym not in opt:
+            continue
+        if sym in anal:
+            r, dv = anal[sym]
+        else:
+            dv = (df["Close"] * df["Volume"]).tail(20).mean() / 1e6
+            if df["Close"].iloc[-1] < 1 or dv < 0.2:
+                continue
+            r = analyze(df, cfg)
+        e = _watch_entry(sym, meta, sec, r, dv)
+        e["g"] = ([SEMI] if sec == SEMI else []) + (["광통신"] if sym in opt else [])
+        e["r20"] = ret_pct(df, 20)
+        args._semis.append(e)
+        charts.setdefault(sym, (df, r["history"]))
+    print(f"  반도체·광통신 {len(args._semis)}종목 (반도체 {sum(SEMI in e['g'] for e in args._semis)} · 광통신 {sum('광통신' in e['g'] for e in args._semis)})")
+
     res = pd.DataFrame(rows)
     if res.empty:
         print("결과 없음")
@@ -710,6 +737,7 @@ def write_report(args, cfg, res, sigs, prices, idx, idx_res, etf_rows, n_uni, th
         ],
         "stocks": stocks,
         "watch": getattr(args, "_watch", []),
+        "semis": getattr(args, "_semis", []),
         "legend": report.legend(cfg),
         "rsi": getattr(args, "_rsi", []),
     }

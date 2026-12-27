@@ -84,10 +84,17 @@ python -m screener.notify --data results/latest.json --state results/alerts.json
 ## 관심종목 (2026-12-27 추가)
 
 - 페이지 '4. 관심종목': ★(종목 목록 각 행)이나 티커 입력으로 담고, 행을 누르면 차트, 체크한 종목만 '한 화면에 보기'(1·2·3열)로 나란히 본다.
-- 목록은 브라우저 localStorage `screener-watch`(선택 `screener-watch-sel`, 열 수 `screener-watch-cols`). 처음 여는 기기는 서버 목록(D.watch)으로 채운다.
+- 목록은 브라우저 localStorage `screener-watch`(선택 `screener-watch-sel`, 열 수 `screener-w-cols`). 처음 여는 기기는 서버 목록(D.watch)으로 채운다.
+- '한 화면 보기'(관심종목·반도체 공용 `makeGrid`)는 차트마다의 봉 종류·기간·신호 버튼(.cbar·.dbar)을 숨기고, 위 공통 버튼 줄(`wireGctl`)이 모든 차트의 숨은 버튼을 대신 눌러 함께 바꾼다.
 - 토큰이 있으면 4초 모아서 `screener/data/watchlist.json`(기본 브랜치)에 PUT → push 트리거로 다시 스캔되어 신호 없는 종목도 차트가 생긴다.
   토큰에 이 저장소 Contents 쓰기 권한이 없으면 페이지에 안내만 하고 이 브라우저에만 남는다.
 - 관심종목 칸에서 토큰을 바로 연결·해제·'지금 저장'할 수 있다(키는 마켓 데스크와 같은 `md-gh-token`). 아이폰 홈 화면 앱과 사파리, 기기마다 저장 공간이 따로라 각각 연결해야 한다.
+
+## 반도체·광통신 전 종목 (2026-12-27 추가)
+
+- 페이지 '2-3. 반도체·광통신 전 종목': 신호·거래대금 기준과 상관없이 반도체(섹터 '반도체', SOXX 기준)와 `scan.py`의 `OPTICAL` 목록 종목을 모두 담는다
+  (주가 $1 미만·20일 거래대금 $0.2M 미만만 뺀다). latest.json 의 `semis`(g: ['반도체','광통신'], r20), 차트 c/<티커>.json 도 모두 만든다.
+- 구분(반도체/광통신/전체)·정렬·검색, 행을 누르면 차트, '보이는 종목 한 화면에 보기'(위에서 24종목까지). 광통신 종목을 더하거나 빼려면 `OPTICAL`을 고친다.
 
 ## 작업할 때 주의
 
