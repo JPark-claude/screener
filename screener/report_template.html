@@ -251,29 +251,9 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
   <div class="tgrid" id="tgrid"></div>
 </div></section>
 
-<section class="band" style="padding-top:0" id="semi-sec"><div class="wrap">
-  <h2>2-3. 반도체·광통신 전 종목</h2>
-  <p class="sub" id="s-lede">신호가 없어도 반도체(SOXX 기준, 장비·소재 포함)와 광통신 종목을 모두 담았습니다. 행을 누르면 차트가 열리고, 보이는 종목을 한 화면에 나란히 볼 수 있습니다.</p>
-  <div class="ctl">
-    <div class="seg" role="group" aria-label="구분" id="s-grp"><button data-g="반도체" aria-pressed="true">반도체</button><button data-g="광통신" aria-pressed="false">광통신</button><button data-g="" aria-pressed="false">전체</button></div>
-    <select id="s-sort" aria-label="정렬"><option value="sc">점수순</option><option value="r20">20일 수익률순</option><option value="dv">거래대금순</option><option value="t">티커순</option></select>
-    <input type="search" id="s-q" placeholder="티커나 이름 검색" aria-label="반도체·광통신 검색">
-  </div>
-  <div class="ctl"><button class="wbtn main" id="s-multi">보이는 종목 한 화면에 보기</button><span class="count" id="s-count" style="margin:0"></span></div>
-  <div id="smulti" hidden>
-    <div class="ctl whead"><b id="s-mt"></b>
-      <div class="seg" role="group" aria-label="열 수" id="s-cols"><button data-c="1" aria-pressed="false">1열</button><button data-c="2" aria-pressed="true">2열</button><button data-c="3" aria-pressed="false">3열</button></div>
-      <button class="wbtn" id="s-close">닫기</button></div>
-    <div class="gctl" id="s-gctl"></div>
-    <div class="wgrid c2" id="sgrid"></div>
-  </div>
-  <div class="list" id="slist"></div>
-  <button class="more" id="s-more" hidden>50종목 더 보기</button>
-</div></section>
-
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2>3. 종목</h2>
-  <p class="sub">행을 누르면 차트와 신호 설명이 열립니다. 차트는 끌어서 과거로 이동하고, 마우스 휠이나 두 손가락으로 확대·축소합니다.</p>
+  <p class="sub">섹터에서 반도체·광통신을 고르면 신호가 없는 종목까지 모두 나옵니다. 행을 누르면 차트와 신호 설명이 열립니다. 차트는 끌어서 과거로 이동하고, 마우스 휠이나 두 손가락으로 확대·축소합니다.</p>
   <div class="ctl">
     <div class="seg" role="group" aria-label="구분">
       <button id="v-buy" aria-pressed="true">매수 후보</button><button id="v-sell" aria-pressed="false">매도·회피</button><button id="v-all" aria-pressed="false">전체</button>
@@ -282,7 +262,14 @@ dialog.pop.ob{border-top-color:var(--red)}dialog.pop.os{border-top-color:var(--b
     <select id="f-sec" aria-label="섹터"></select>
     <input type="search" id="f-q" placeholder="티커나 이름 검색" aria-label="검색">
   </div>
-  <p class="count" id="count"></p>
+  <div class="ctl"><button class="wbtn main" id="s-multi">보이는 종목 한 화면에 보기</button><span class="count" id="count" style="margin:0"></span></div>
+  <div id="smulti" hidden>
+    <div class="ctl whead"><b id="s-mt"></b>
+      <div class="seg" role="group" aria-label="열 수" id="s-cols"><button data-c="1" aria-pressed="false">1열</button><button data-c="2" aria-pressed="true">2열</button><button data-c="3" aria-pressed="false">3열</button></div>
+      <button class="wbtn" id="s-close">닫기</button></div>
+    <div class="gctl" id="s-gctl"></div>
+    <div class="wgrid c2" id="sgrid"></div>
+  </div>
   <div class="list" id="list"></div>
   <button class="more" id="more" hidden>50종목 더 보기</button>
 </div></section>
@@ -660,6 +647,14 @@ if (location.protocol.startsWith('http')) setInterval(async () => {
 
 /* 머리말 */
 const S = D.stocks;
+/* 3. 종목 목록은 신호 종목(S)에 반도체·광통신 전 종목(D.semis)을 더한 것. 업종 보드·머리말 숫자는 S만 쓴다 */
+const SM = D.semis || [];
+const GRP = new Map(SM.map(x => [x.t, x.g || []]));
+const L = [...S, ...SM.filter(x => !S.some(s => s.t === x.t))];
+const SPECIAL = {'반도체': s => s.s === '반도체' || (GRP.get(s.t) || []).includes('반도체'), '광통신': s => (GRP.get(s.t) || []).includes('광통신')};
+const secOk = (s, sec) => !sec || (SPECIAL[sec] ? SPECIAL[sec](s) : (s.s || '-') === sec);
+let SG = null;  /* 3. 종목의 '한 화면에 보기' (아래에서 만든다) */
+const secLabel = s => (GRP.get(s.t) || []).includes('광통신') && s.s !== '반도체' ? '광통신' : ko(s.s || '-');
 const nBuy = S.filter(s => s.sc > 0).length, nSell = S.filter(s => s.sc < 0).length;
 const secs = {};
 for (const s of S) { const k = s.s || '-'; (secs[k] ||= {n: 0, b: 0, x: 0, sum: 0}); const o = secs[k]; o.n++; o.sum += s.sc; if (s.sc > 0) o.b++; if (s.sc < 0) o.x++; }
@@ -804,37 +799,41 @@ renderThemes();
 const VIEW_KINDS = {buy: ['매수'], sell: ['매도', '주의'], all: null};
 const fillSig = () => {
   const kinds = VIEW_KINDS[view], prev = $('f-sig').value, cnt = {};
-  for (const s of S) if (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0)) for (const [n, k] of s.sig) if (!kinds || kinds.includes(k)) cnt[n] = (cnt[n] || 0) + 1;
+  for (const s of L) if (secOk(s, $('f-sec').value) && (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0))) for (const [n, k] of s.sig) if (!kinds || kinds.includes(k)) cnt[n] = (cnt[n] || 0) + 1;
   const opts = D.legend.filter(l => cnt[l.name]);
   const label = view === 'buy' ? '모든 매수 신호' : view === 'sell' ? '모든 매도·주의 신호' : '모든 신호';
   $('f-sig').innerHTML = `<option value="">${label}</option>` + opts.map(l => `<option value="${esc(l.name)}">${esc(l.name)} (${cnt[l.name]})</option>`).join('');
   $('f-sig').value = opts.some(l => l.name === prev) ? prev : '';
 };
-$('f-sec').innerHTML = `<option value="">모든 섹터</option>` + Object.keys(secs).sort((a, b) => ko(a).localeCompare(ko(b), 'ko')).map(k => `<option value="${esc(k)}">${esc(ko(k))} (${secs[k].n})</option>`).join('');
+{ const n = k => L.filter(s => secOk(s, k)).length;
+  $('f-sec').innerHTML = `<option value="">모든 섹터</option>` + ['반도체', '광통신'].filter(n).map(k => `<option value="${k}">${k} 전 종목 (${n(k)})</option>`).join('')
+    + Object.keys(secs).filter(k => k !== '반도체').sort((a, b) => ko(a).localeCompare(ko(b), 'ko')).map(k => `<option value="${esc(k)}">${esc(ko(k))} (${secs[k].n})</option>`).join(''); }
 let view = 'buy', shown = 50, open = null;
 fillSig();
 const filtered = () => {
   const sig = $('f-sig').value, sec = $('f-sec').value, q = $('f-q').value.trim().toLowerCase();
-  let r = S.filter(s => (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0)) && (!sig || s.sig.some(x => x[0] === sig)) && (!sec || (s.s || '-') === sec) && (!q || s.t.toLowerCase().includes(q) || (s.n || '').toLowerCase().includes(q)));
+  let r = L.filter(s => (view === 'all' || (view === 'buy' ? s.sc > 0 : s.sc < 0)) && (!sig || s.sig.some(x => x[0] === sig)) && secOk(s, sec) && (!q || s.t.toLowerCase().includes(q) || (s.n || '').toLowerCase().includes(q)));
   return r.sort((a, b) => view === 'sell' ? a.sc - b.sc || (a.ss ?? 0) - (b.ss ?? 0) : b.sc - a.sc || (b.ss ?? 0) - (a.ss ?? 0));
 };
 function detail(s) {
-  const facts = [['위치', esc(s.st)], ['섹터', esc(ko(s.s || '-'))], ['1차 목표 세력선', s.tgt ? '$' + fmt(s.tgt) : '–'], ['볼린저200 상단', s.bbu ? '$' + fmt(s.bbu) : '–'], ['20일 거래대금', s.dv != null ? '$' + fmt(s.dv, 1) + 'M' : '–']];
+  const facts = [['위치', esc(s.st)], ['섹터', esc(secLabel(s))], ['1차 목표 세력선', s.tgt ? '$' + fmt(s.tgt) : '–'], ['볼린저200 상단', s.bbu ? '$' + fmt(s.bbu) : '–'], ['20일 거래대금', s.dv != null ? '$' + fmt(s.dv, 1) + 'M' : '–']];
   const notes = s.sig.map(([n, k, d]) => { const l = D.legend.find(x => x.name === n); return `<li><b class="${k === '매수' ? 'buy' : (k === '매도' || k === '주의') ? 'sell' : ''}">${esc(n)}</b> <span class="num">${esc(md(d))}</span> · ${esc(l ? l.note : '')}</li>`; }).join('');
   return `<div class="det">${chartBox(s.t, s.t + ' ' + s.n)}<div><dl class="facts">${facts.map(([a, b]) => `<dt>${a}</dt><dd class="num">${b}</dd>`).join('')}</dl></div><div><ul class="notes" style="margin:0">${notes}</ul></div></div>`;
 }
 function render() {
   disposeCharts($('list'));
   const r = filtered();
-  $('count').textContent = `${fmt(r.length, 0)}종목` + (r.length > shown ? ` 중 ${shown}종목 표시` : '');
+  $('count').textContent = `${fmt(r.length, 0)}종목` + (r.length > shown ? ` 중 ${shown}종목 표시` : '') + (r.length > 24 ? ` · 한 화면에는 위에서 24종목` : '');
   $('list').innerHTML = r.length ? r.slice(0, shown).map(s => `<div class="row" tabindex="0" data-t="${esc(s.t)}" aria-expanded="${open === s.t}">
-      <div><div class="tk">${starBtn(s.t)}${esc(s.t)}</div><div class="nm">${esc(s.n)} · ${esc(ko(s.s || '-'))}</div></div>
-      <div class="sg chips" style="margin:0">${chips(s.sig)}</div>
+      <div><div class="tk">${starBtn(s.t)}${esc(s.t)}</div><div class="nm">${esc(s.n)} · ${esc(secLabel(s))}</div></div>
+      <div class="sg chips" style="margin:0">${s.sig.length ? chips(s.sig) : '<span class="wnote">최근 신호 없음</span>'}</div>
       <div class="pr num">$${fmt(s.p)}<small>${esc(s.st.split('(')[0])}</small></div>
       <div class="sc num ${cls(s.sc)}">${sgn(s.sc)}</div></div>${open === s.t ? detail(s) : ''}`).join('')
     : `<p class="empty">조건에 맞는 종목이 없습니다.</p>`;
   $('more').hidden = r.length <= shown;
   mountCharts($('list'));
+  $('s-multi').disabled = !r.length;
+  if (SG && SG.open) SG.render();
 }
 function jumpTo(t) {
   $('f-sig').value = ''; $('f-sec').value = ''; $('f-q').value = t;
@@ -843,7 +842,8 @@ function jumpTo(t) {
 }
 const setView = v => { view = v; shown = 50; open = null; for (const b of ['buy', 'sell', 'all']) $('v-' + b).setAttribute('aria-pressed', b === v); fillSig(); render(); };
 $('v-buy').onclick = () => setView('buy'); $('v-sell').onclick = () => setView('sell'); $('v-all').onclick = () => setView('all');
-for (const id of ['f-sig', 'f-sec']) $(id).onchange = () => { shown = 50; open = null; render(); };
+$('f-sig').onchange = () => { shown = 50; open = null; render(); };
+$('f-sec').onchange = () => { shown = 50; open = null; if (SPECIAL[$('f-sec').value] && view !== 'all') setView('all'); else { fillSig(); render(); } };
 $('f-q').oninput = () => { shown = 50; open = null; render(); };
 $('more').onclick = () => { shown += 50; render(); };
 const toggle = row => { const t = row.dataset.t; open = open === t ? null : t; render(); };
@@ -871,7 +871,7 @@ function toggleWatch(t) {
   if (!t) return;
   if (inWatch(t)) { W = W.filter(x => x !== t); WS.delete(t); if (wopen === t) wopen = null; }
   else W.push(t);
-  saveW(); renderWatch(); render(); if (typeof renderSemis === 'function') renderSemis();
+  saveW(); renderWatch(); render();
 }
 
 /* GitHub 저장 (토큰이 있을 때만, 바꾼 뒤 4초 모아서 한 번) */
@@ -1017,43 +1017,12 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-star
 renderWatch();
 render();
 
-/* 2-3. 반도체·광통신 전 종목 */
-const SM = D.semis || [];
-for (const x of SM) if (!WINFO.has(x.t)) WINFO.set(x.t, x);
-let sgrp = '반도체', sshown = 50, sopen = null;
+/* 3. 종목: 보이는 종목 한 화면에 보기 (위에서 SMAX종목까지) */
+for (const x of L) if (!WINFO.has(x.t)) WINFO.set(x.t, x);
 const SMAX = 24;  /* 한 화면에 한 번에 띄우는 차트 수 (휴대폰 부담) */
-const sfiltered = () => {
-  const q = $('s-q').value.trim().toLowerCase(), key = $('s-sort').value;
-  const r = SM.filter(x => (!sgrp || (x.g || []).includes(sgrp)) && (!q || x.t.toLowerCase().includes(q) || (x.n || '').toLowerCase().includes(q)));
-  const by = {sc: (a, b) => b.sc - a.sc || (b.r20 ?? -1e9) - (a.r20 ?? -1e9), r20: (a, b) => (b.r20 ?? -1e9) - (a.r20 ?? -1e9), dv: (a, b) => (b.dv ?? 0) - (a.dv ?? 0), t: (a, b) => a.t.localeCompare(b.t)};
-  return r.sort(by[key] || by.sc);
-};
-function renderSemis() {
-  if (!SM.length) { $('semi-sec').hidden = true; return; }
-  disposeCharts($('slist'));
-  const r = sfiltered();
-  $('s-count').textContent = `${fmt(r.length, 0)}종목` + (r.length > SMAX ? ` · 한 화면에는 위에서 ${SMAX}종목` : '');
-  $('s-multi').disabled = !r.length;
-  for (const b of $('s-grp').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.g === sgrp);
-  $('slist').innerHTML = r.length ? r.slice(0, sshown).map(x => `<div class="row" tabindex="0" data-st="${esc(x.t)}" aria-expanded="${sopen === x.t}">
-      <div><div class="tk">${starBtn(x.t)}${esc(x.t)}</div><div class="nm">${esc(x.n)} · ${esc((x.g || []).join('·'))}</div></div>
-      <div class="sg chips" style="margin:0">${x.sig.length ? chips(x.sig) : '<span class="wnote">최근 신호 없음</span>'}</div>
-      <div class="pr num">$${fmt(x.p)}<small>20일 ${x.r20 == null ? '–' : (x.r20 > 0 ? '+' : '') + x.r20.toFixed(1) + '%'}</small></div>
-      <div class="sc num ${cls(x.sc)}">${sgn(x.sc)}</div></div>${sopen === x.t ? detail(x) : ''}`).join('') : '<p class="empty">조건에 맞는 종목이 없습니다.</p>';
-  $('s-more').hidden = r.length <= sshown;
-  mountCharts($('slist'));
-}
-const SG = makeGrid('s');
-SG.list = () => sfiltered().slice(0, SMAX).map(x => x.t);
-$('s-grp').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (!b) return; sgrp = b.dataset.g; sshown = 50; sopen = null; renderSemis(); if (SG.open) SG.render(); });
-$('s-sort').onchange = () => { sshown = 50; renderSemis(); if (SG.open) SG.render(); };
-$('s-q').oninput = () => { sshown = 50; sopen = null; renderSemis(); };
-$('s-more').onclick = () => { sshown += 50; renderSemis(); };
+SG = makeGrid('s');
+SG.list = () => filtered().slice(0, SMAX).map(x => x.t);
 $('s-multi').onclick = () => { SG.render(); $('smulti').scrollIntoView({block: 'start'}); };
-const stoggle = row => { sopen = sopen === row.dataset.st ? null : row.dataset.st; renderSemis(); };
-$('slist').addEventListener('click', e => { if (e.target.closest('.det')) return; const row = e.target.closest('.row[data-st]'); if (row) stoggle(row); });
-$('slist').addEventListener('keydown', e => { const row = e.target.closest('.row[data-st]'); if (row && e.target === row && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); stoggle(row); } });
-renderSemis();
 
 if (location.hostname.endsWith('github.io')) $('csv').hidden = false;
 /* 신호 설명 */
