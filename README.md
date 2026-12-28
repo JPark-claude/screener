@@ -56,7 +56,7 @@ python -m screener.scan --csv-dir ./data            # CSV(Date,Open,High,Low,Clo
 
 책의 원칙("추세는 모든 것에 우선한다", 지수 → 업종 → 종목)에 따라 다음 순서로 보여줍니다.
 
-1. **지수**: S&P 500, 나스닥 종합, 러셀 2000의 위치와 신호
+1. **지수**: S&P 500, 나스닥 종합, 러셀 2000, 반도체(SOXX ETF)의 위치와 신호
 2. **업종**: 섹터 ETF(XLK, SOXX(반도체), TAN(태양광), XLF, XLV 등 13개)를 같은 규칙으로 분석해 강한 순으로
    - **세부 섹터·테마 ETF** 99개(DRAM·DISK 메모리, SOXX·SMH 반도체, LAZR 광통신·포토닉스, BUG·CIBR 사이버보안, NLR 원자력, URA 우라늄,
      GRID 전력망, GDX 금광, KRE 지역은행, XBI 바이오, ITA 방산, UFO 우주 등)를 10개 그룹으로 묶어 같은 규칙으로 분석.

@@ -698,7 +698,7 @@ const itoggle = c => {
   disposeCharts($('ibox'));
   const x = D.indexes[iopen];
   $('ibox').hidden = !x;
-  $('ibox').innerHTML = x ? `<div class="hd"><b>${esc(x.name)} (${esc(x.sym)})</b><span class="state">${esc(x.state)}</span></div>${chartBox(x.sym, x.name)}` : '';
+  $('ibox').innerHTML = x ? `<div class="hd"><b>${esc(x.name)}${x.name.includes(x.sym) ? '' : ` (${esc(x.sym)})`}</b><span class="state">${esc(x.state)}</span></div>${chartBox(x.sym, x.name)}` : '';
   if (x) mountCharts($('ibox'));
 };
 $('idx').addEventListener('click', e => { const c = e.target.closest('.card'); if (c) itoggle(c); });

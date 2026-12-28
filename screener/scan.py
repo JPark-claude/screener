@@ -26,7 +26,7 @@ from . import report
 from .rsi_alert import RSI_ETFS, rsi_rows
 from .signals import BUY, SELL, WARN, INFO, Config, analyze
 
-INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000"}
+INDEXES = {"^GSPC": "S&P 500", "^IXIC": "나스닥 종합", "^RUT": "러셀 2000", "SOXX": "반도체 SOXX"}
 SECTOR_ETFS = {
     "XLK": "Information Technology",
     "SOXX": "반도체",
